@@ -2,6 +2,11 @@
 
 **ESTADO: CORREGIDO** (Última actualización: 22 de Julio, 2026)
 
+> **Nota de vigencia:** este informe describe la limpieza histórica de los
+> binarios ya publicados. La cadena de scripts actual ya **no usa `patchelf`**:
+> compila con `-ffile-prefix-map`, evita RPATH/RUNPATH desde CMake y verifica
+> la alineación ELF de 16 KB antes de instalar.
+
 Este documento detalla los hallazgos críticos y las acciones correctivas aplicadas para garantizar la portabilidad de CalculiX en Android.
 
 ## 1. Problema: Rutas Hardcoded en Binarios (RUNPATH) - **SOLUCIONADO**

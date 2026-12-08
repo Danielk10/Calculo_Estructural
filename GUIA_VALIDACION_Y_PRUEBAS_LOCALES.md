@@ -46,27 +46,45 @@ flowchart TD
 
 Para reproducir fielmente todas las validaciones en local, se deben instalar y configurar las herramientas del sistema, CalculiX nativo y el entorno de OpenSees.
 
-### Paso 2.1: Preparar Dependencias y Binario de CalculiX (`preparar_calculix.sh`)
-CalculiX requiere bibliotecas numéricas BLAS, LAPACK, ARPACK y soporte de paralelismo multihilo OpenMP:
+### Paso 2.1: Comprobar CalculiX (`preparar_calculix.sh`)
+En Termux, el binario se construye con `build_calculix_custom.sh` y queda en
+`$FAKE_USR/bin/ccx`. `preparar_calculix.sh` solo comprueba el entorno y **no
+instala nada por defecto**:
 ```bash
 chmod +x preparar_calculix.sh
 ./preparar_calculix.sh
 ```
-*Instala en el sistema:* `liblapack3`, `libarpack2t64` (o `libarpack2`), `libgfortran5`, `libgomp1` y compila/instala `ccx` en `~/.local/bin/ccx`.
+En un host Debian/Ubuntu, las dependencias del sistema (`liblapack3`,
+`libarpack2t64` o `libarpack2`, `libgfortran5`, `libgomp1`) se instalan solo con
+autorización explícita:
+```bash
+INSTALL_DEPS=1 ./preparar_calculix.sh
+```
 
 ### Paso 2.2: Preparar Entorno Aislado de OpenSees (`preparar_opensees.sh`)
-Para mantener aislado el entorno sin alterar el Python global del sistema operativo, OpenSees opera en un entorno virtual con **Python 3.11**:
+Para mantener aislado el entorno sin alterar el Python global del sistema
+operativo, OpenSees opera en un entorno virtual con **Python 3.11**. El script
+solo comprueba por defecto:
 ```bash
 chmod +x preparar_opensees.sh
 ./preparar_opensees.sh
 ```
-*Este script:*
-1. Instala Python 3.11 y cabeceras de desarrollo mediante el PPA `deadsnakes` (`python3.11-venv`, `python3.11-dev`, `liblapack-dev`, `libopenmpi-dev`, `tcl-dev`, `tk-dev`, `libeigen3-dev`).
+Para crearlo e instalar paquetes hace falta autorización explícita:
+```bash
+INSTALL_DEPS=1 ./preparar_opensees.sh
+```
+Con `INSTALL_DEPS=1`, el script:
+1. Instala Python 3.11 y cabeceras de desarrollo mediante el PPA `deadsnakes`
+   (`python3.11-venv`, `python3.11-dev`, `liblapack-dev`, `libopenmpi-dev`,
+   `tcl-dev`, `tk-dev`, `libeigen3-dev`).
 2. Genera el entorno virtual en `~/opensees-env`.
 3. Instala `openseespy`, `numpy`, `scipy` y `matplotlib`.
-4. Ejecuta un test de inicialización que certifica la correcta operatividad de OpenSees.
+4. Ejecuta un test de inicialización que certifica la correcta operatividad de
+   OpenSees.
 
-### Paso 2.3: Instalar Herramientas CAD, Mallador Gmsh y Compiladores
+### Paso 2.3: Instalar Herramientas CAD, Mallador Gmsh y Compiladores (host de validación)
+Estos comandos son para un host Debian/Ubuntu usado como banco de pruebas, no
+para Termux/Android:
 ```bash
 sudo apt-get update && sudo apt-get install -y \
   openjdk-17-jdk \
@@ -88,7 +106,7 @@ sudo ln -sf /usr/bin/occt-draw-7.6 /usr/bin/DRAWEXE
 
 ## ⚙️ 3. Validación y Pruebas Locales con CalculiX Real (`ccx`)
 
-El motor de la app genera archivos `.inp` estándares que son ejecutados de manera idéntica por el solucionador **CalculiX `ccx` 2.23** con soporte multihilo **SPOOLES MT**.
+El motor de la app genera archivos `.inp` estándares que son ejecutados de manera idéntica por el solucionador **CalculiX `ccx`** con soporte multihilo **SPOOLES MT**. La APK publicada v0.4.2 usa **2.23**; la cadena de scripts de este repositorio prepara **2.24** y debe validarse antes de publicarla.
 
 ### 3.1 Simulación Completa de la UI y Motor Físico (`simulate_structural_ui_and_physics.py`)
 Este script reproduce exactamente la lógica de `GridEditorView` y `StructuralFragment`, resolviendo los casos estructurales directamente con el binario local de `ccx`:

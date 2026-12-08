@@ -5,7 +5,7 @@ Se ha automatizado la descarga, parcheado, configuración, compilación e instal
 
 ## Fuentes
 - **SPOOLES 2.2:** [http://www.netlib.org/linalg/spooles/spooles.2.2.tgz](http://www.netlib.org/linalg/spooles/spooles.2.2.tgz)
-- **Parche de CalculiX:** [https://www.dhondt.de/ccx_2.23.SPOOLEScorrection.tar.bz2](https://www.dhondt.de/ccx_2.23.SPOOLEScorrection.tar.bz2)
+- **Parche de CalculiX:** [https://www.dhondt.de/ccx_2.24.SPOOLEScorrection.tar.bz2](https://www.dhondt.de/ccx_2.24.SPOOLEScorrection.tar.bz2)
 
 ## Proceso de Construcción (build_spooles_custom.sh)
 

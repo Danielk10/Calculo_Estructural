@@ -1,111 +1,137 @@
-#!/bin/bash
-set -e
+#!/data/data/com.termux/files/usr/bin/bash
+set -euo pipefail
 
-cd "$HOME" || exit 1
+# ---------- Configuracion autocontenida ----------
+# oneTBB 2023.2.0 para fake_root, con librerias compartidas.
+export APP_PREFIX="${APP_PREFIX:-/data/data/com.diamon.civil/files/usr}"
+export DESTDIR="${DESTDIR:-${DEST_DIR:-$HOME/fake_root}}"
+export FAKE_USR="${FAKE_USR:-$DESTDIR$APP_PREFIX}"
+export TMX_PREFIX="${TMX_PREFIX:-/data/data/com.termux/files/usr}"
+JOBS="${JOBS:-$(nproc)}"
 
-export APP_PREFIX=/data/data/com.diamon.civil/files/usr
-export DESTDIR="$HOME/fake_root"
-export FAKE_USR="$DESTDIR$APP_PREFIX"
+TBB_VERSION="${TBB_VERSION:-2023.2.0}"
+TBB_TAG="${TBB_TAG:-v2023.2.0}"
+TBB_COMMIT="${TBB_COMMIT:-41158a44ab3fb7ac5df7f99ef82626c87607447f}"
 
-# ==============================================================================
-# FUNCIONES DE VERIFICACIÓN (alineación ELF 16KB + integridad)
-# ==============================================================================
-require_file() {
-  [ -e "$1" ] || { echo "ERROR: no existe $1" >&2; exit 1; }
+log() {
+  printf '\n=== %s ===\n' "$*"
 }
 
-require_cmd() {
-  command -v "$1" >/dev/null 2>&1 || { echo "ERROR: falta comando $1" >&2; exit 1; }
+die() {
+  printf 'ERROR: %s\n' "$*" >&2
+  exit 1
 }
 
-check_elf_alignment() {
-  local lib="$1"
-  local align
-  align=$(readelf -lW "$lib" 2>/dev/null | grep LOAD | head -n1 | awk '{print $NF}')
-  if [ "$align" = "0x4000" ] || [ "$align" = "0x10000" ]; then
-    echo "  [OK] $(basename "$lib") alineado a 16KB ($align)"
-    return 0
-  else
-    echo "  [FALTA] $(basename "$lib") NO alineado a 16KB (actual: ${align:-desconocido})"
-    return 1
-  fi
+need_cmd() {
+  local cmd
+  for cmd in "$@"; do
+    command -v "$cmd" >/dev/null 2>&1 \
+      || die "Falta '$cmd' en PATH. Instala los prerrequisitos antes de continuar."
+  done
 }
 
-verify_libs_alignment() {
-  local dir="$1"
-  local pattern="$2"
-  local fail=0
-  while IFS= read -r -d '' lib; do
-    check_elf_alignment "$lib" || fail=1
-  done < <(find "$dir" -maxdepth 1 -name "$pattern" -print0)
-  return $fail
+need_file() {
+  [ -e "$1" ] || die "Falta el archivo: $1"
 }
 
-require_cmd readelf
-require_cmd find
-require_cmd awk
+verify_git_commit() {
+  local repo="$1"
+  local expected="$2"
+  local actual
+  actual="$(git -C "$repo" rev-parse HEAD)"
+  [ "$actual" = "$expected" ] \
+    || die "Commit inesperado en $repo: $actual (esperado $expected)."
+}
 
-export CC=clang
-export CXX=clang++
+check_elf_16k() {
+  local file="$1"
+  local align count=0
 
+  need_file "$file"
+  while read -r align; do
+    [ -n "$align" ] || continue
+    count=$((count + 1))
+    if (( align < 16384 )); then
+      die "$file tiene un segmento LOAD con alineacion $((align)) < 16384."
+    fi
+  done < <(readelf -lW "$file" | awk '$1 == "LOAD" {print $NF}')
+
+  [ "$count" -gt 0 ] || die "No se encontraron segmentos LOAD en $file."
+  echo "OK: $file alineado a 16 KB ($count segmentos LOAD)."
+}
+
+save_build_env() {
+  local name="${1:-$(basename "$0" .sh)}"
+  local outdir="${BUILD_ENV_DIR:-$HOME/aster_build_env}"
+  local out="$outdir/${name}.env"
+
+  mkdir -p "$outdir" || return 0
+  {
+    echo "# Entorno de build: $name"
+    echo "# Fecha UTC: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    local v
+    for v in APP_PREFIX DESTDIR FAKE_USR TMX_PREFIX JOBS CC CXX FC \
+             CFLAGS CXXFLAGS FFLAGS CPPFLAGS LDFLAGS PKG_CONFIG_PATH \
+             LD_LIBRARY_PATH PATH; do
+      if [ -n "${!v:-}" ]; then
+        printf 'export %s=%q\n' "$v" "${!v}"
+      fi
+    done
+  } > "$out" 2>/dev/null || return 0
+  echo "Entorno de build guardado en $out"
+  return 0
+}
+
+trap 'save_build_env' EXIT
+
+cd "$HOME" || die "No se pudo entrar en $HOME."
+
+# No se ejecuta "pkg update" ni se instala nada automaticamente.
+need_cmd git cmake make clang clang++ readelf nproc
 mkdir -p "$FAKE_USR/lib" "$FAKE_USR/include"
 
-echo "=== Compilando oneTBB para arm64 (nativo en Termux) ==="
-rm -rf "$HOME/oneTBB"
-git clone --depth 1 --branch v2021.13.0 https://github.com/oneapi-src/oneTBB.git "$HOME/oneTBB"
-cd "$HOME/oneTBB" || exit 1
+export CC="${CC:-clang}"
+export CXX="${CXX:-clang++}"
 
-mkdir -p build && cd build || exit 1
+log "Descargando oneTBB ${TBB_VERSION}"
+rm -rf "$HOME/oneTBB"
+git clone --branch "$TBB_TAG" --depth 1 \
+  https://github.com/oneapi-src/oneTBB.git "$HOME/oneTBB"
+verify_git_commit "$HOME/oneTBB" "$TBB_COMMIT"
+cd "$HOME/oneTBB" || die "No se pudo entrar en $HOME/oneTBB"
+
+mkdir -p build
+cd build || die "No se pudo entrar en $HOME/oneTBB/build"
 rm -rf ./*
 
+log "Configurando oneTBB"
 cmake .. \
   -DCMAKE_INSTALL_PREFIX="$APP_PREFIX" \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_C_COMPILER="$CC" \
   -DCMAKE_CXX_COMPILER="$CXX" \
-  -DCMAKE_C_FLAGS="-fPIC -fPIE -Oz" \
-  -DCMAKE_CXX_FLAGS="-fPIC -fPIE -Oz" \
-  -DCMAKE_EXE_LINKER_FLAGS="-pie -Wl,--undefined-version -Wl,-z,max-page-size=16384" \
-  -DCMAKE_SHARED_LINKER_FLAGS="-Wl,--undefined-version -Wl,-z,max-page-size=16384" \
+  -DCMAKE_C_FLAGS="-fPIC -fPIE -Oz -ffile-prefix-map=$DESTDIR=" \
+  -DCMAKE_CXX_FLAGS="-fPIC -fPIE -Oz -ffile-prefix-map=$DESTDIR=" \
+  -DCMAKE_EXE_LINKER_FLAGS="-pie -Wl,--undefined-version -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384" \
+  -DCMAKE_SHARED_LINKER_FLAGS="-Wl,--undefined-version -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384" \
   -DTBB_TEST=OFF \
   -DTBB_EXAMPLES=OFF \
   -DTBB_STRICT=OFF \
   -DBUILD_SHARED_LIBS=ON
 
-JOBS="$(nproc)"
-if [ "$JOBS" -gt 1 ]; then
-  JOBS=$((JOBS - 1))
-fi
+log "Compilando oneTBB con $JOBS nucleos"
 cmake --build . --parallel "$JOBS"
 
-echo "Instalando oneTBB en fake_root..."
+log "Instalando oneTBB en fake_root"
 DESTDIR="$DESTDIR" cmake --install .
 
-echo ""
-echo "=== VERIFICACION FINAL: oneTBB ==="
-OK=1
+log "Verificando la instalacion"
+need_file "$FAKE_USR/include/tbb/tbb.h"
 for lib in libtbb.so libtbbmalloc.so; do
-  if find "$FAKE_USR/lib" -maxdepth 1 -name "${lib}*" | grep -q .; then
-    echo "  [OK] $lib encontrado"
-  else
-    echo "  [FALTA] $lib NO encontrado"
-    OK=0
-  fi
+  need_file "$FAKE_USR/lib/$lib"
+  check_elf_16k "$FAKE_USR/lib/$lib"
 done
-if [ -f "$FAKE_USR/include/tbb/tbb.h" ]; then
-  echo "  [OK] headers tbb/tbb.h encontrados"
-else
-  echo "  [FALTA] headers tbb/tbb.h NO encontrados"
-  OK=0
-fi
 
-echo ""
-echo "=== Verificando alineacion ELF 16KB (oneTBB) ==="
-verify_libs_alignment "$FAKE_USR/lib" "libtbb*.so*" || { echo "ERROR: alineacion incorrecta en oneTBB"; exit 1; }
+readelf -d "$FAKE_USR/lib/libtbb.so" | grep NEEDED || true
 
-if [ "$OK" -eq 1 ]; then
-  echo "=== oneTBB instalado y verificado correctamente en fake_root ==="
-else
-  echo "=== ERROR: oneTBB incompleto, revisa los mensajes anteriores ==="
-  exit 1
-fi
+log "oneTBB ${TBB_VERSION} instalado y verificado en $FAKE_USR"

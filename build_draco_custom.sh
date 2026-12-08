@@ -1,107 +1,135 @@
-#!/bin/bash
-set -e
+#!/data/data/com.termux/files/usr/bin/bash
+set -euo pipefail
 
-cd "$HOME" || exit 1
+# ---------- Configuracion autocontenida ----------
+# Draco 1.5.9 para fake_root, con libreria compartida y headers.
+export APP_PREFIX="${APP_PREFIX:-/data/data/com.diamon.civil/files/usr}"
+export DESTDIR="${DESTDIR:-${DEST_DIR:-$HOME/fake_root}}"
+export FAKE_USR="${FAKE_USR:-$DESTDIR$APP_PREFIX}"
+export TMX_PREFIX="${TMX_PREFIX:-/data/data/com.termux/files/usr}"
+JOBS="${JOBS:-$(nproc)}"
 
-export APP_PREFIX=/data/data/com.diamon.civil/files/usr
-export DESTDIR="$HOME/fake_root"
-export FAKE_USR="$DESTDIR$APP_PREFIX"
+DRACO_VERSION="${DRACO_VERSION:-1.5.9}"
+DRACO_COMMIT="${DRACO_COMMIT:-554628821c3448319d7d4ae48db170b8c63e1aaf}"
 
-# ==============================================================================
-# FUNCIONES DE VERIFICACIÓN (alineación ELF 16KB + integridad)
-# ==============================================================================
-require_file() {
-  [ -e "$1" ] || { echo "ERROR: no existe $1" >&2; exit 1; }
+log() {
+  printf '\n=== %s ===\n' "$*"
 }
 
-require_cmd() {
-  command -v "$1" >/dev/null 2>&1 || { echo "ERROR: falta comando $1" >&2; exit 1; }
+die() {
+  printf 'ERROR: %s\n' "$*" >&2
+  exit 1
 }
 
-check_elf_alignment() {
-  local lib="$1"
-  local align
-  align=$(readelf -lW "$lib" 2>/dev/null | grep LOAD | head -n1 | awk '{print $NF}')
-  if [ "$align" = "0x4000" ] || [ "$align" = "0x10000" ]; then
-    echo "  [OK] $(basename "$lib") alineado a 16KB ($align)"
-    return 0
-  else
-    echo "  [FALTA] $(basename "$lib") NO alineado a 16KB (actual: ${align:-desconocido})"
-    return 1
-  fi
+need_cmd() {
+  local cmd
+  for cmd in "$@"; do
+    command -v "$cmd" >/dev/null 2>&1 \
+      || die "Falta '$cmd' en PATH. Instala los prerrequisitos antes de continuar."
+  done
 }
 
-verify_libs_alignment() {
-  local dir="$1"
-  local pattern="$2"
-  local fail=0
-  while IFS= read -r -d '' lib; do
-    check_elf_alignment "$lib" || fail=1
-  done < <(find "$dir" -maxdepth 1 -name "$pattern" -print0)
-  return $fail
+need_file() {
+  [ -e "$1" ] || die "Falta el archivo: $1"
 }
 
-require_cmd readelf
-require_cmd find
-require_cmd awk
+verify_git_commit() {
+  local repo="$1"
+  local expected="$2"
+  local actual
+  actual="$(git -C "$repo" rev-parse HEAD)"
+  [ "$actual" = "$expected" ] \
+    || die "Commit inesperado en $repo: $actual (esperado $expected)."
+}
 
-export CC=clang
-export CXX=clang++
+check_elf_16k() {
+  local file="$1"
+  local align count=0
 
+  need_file "$file"
+  while read -r align; do
+    [ -n "$align" ] || continue
+    count=$((count + 1))
+    if (( align < 16384 )); then
+      die "$file tiene un segmento LOAD con alineacion $((align)) < 16384."
+    fi
+  done < <(readelf -lW "$file" | awk '$1 == "LOAD" {print $NF}')
+
+  [ "$count" -gt 0 ] || die "No se encontraron segmentos LOAD en $file."
+  echo "OK: $file alineado a 16 KB ($count segmentos LOAD)."
+}
+
+save_build_env() {
+  local name="${1:-$(basename "$0" .sh)}"
+  local outdir="${BUILD_ENV_DIR:-$HOME/aster_build_env}"
+  local out="$outdir/${name}.env"
+
+  mkdir -p "$outdir" || return 0
+  {
+    echo "# Entorno de build: $name"
+    echo "# Fecha UTC: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    local v
+    for v in APP_PREFIX DESTDIR FAKE_USR TMX_PREFIX JOBS CC CXX FC \
+             CFLAGS CXXFLAGS FFLAGS CPPFLAGS LDFLAGS PKG_CONFIG_PATH \
+             LD_LIBRARY_PATH PATH; do
+      if [ -n "${!v:-}" ]; then
+        printf 'export %s=%q\n' "$v" "${!v}"
+      fi
+    done
+  } > "$out" 2>/dev/null || return 0
+  echo "Entorno de build guardado en $out"
+  return 0
+}
+
+trap 'save_build_env' EXIT
+
+cd "$HOME" || die "No se pudo entrar en $HOME."
+
+# No se ejecuta "pkg update" ni se instala nada automaticamente.
+need_cmd git cmake make clang clang++ readelf find nproc
 mkdir -p "$FAKE_USR/lib" "$FAKE_USR/include"
 
-echo "=== Compilando Draco para arm64 (nativo en Termux) ==="
-rm -rf "$HOME/draco"
-git clone --depth 1 https://github.com/google/draco.git "$HOME/draco"
-cd "$HOME/draco" || exit 1
+export CC="${CC:-clang}"
+export CXX="${CXX:-clang++}"
 
-mkdir -p build && cd build || exit 1
+log "Descargando Draco ${DRACO_VERSION}"
+rm -rf "$HOME/draco"
+git clone --branch "$DRACO_VERSION" --depth 1 \
+  https://github.com/google/draco.git "$HOME/draco"
+verify_git_commit "$HOME/draco" "$DRACO_COMMIT"
+cd "$HOME/draco" || die "No se pudo entrar en $HOME/draco"
+
+mkdir -p build
+cd build || die "No se pudo entrar en $HOME/draco/build"
 rm -rf ./*
 
+log "Configurando Draco"
 cmake .. \
   -DCMAKE_INSTALL_PREFIX="$APP_PREFIX" \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_C_COMPILER="$CC" \
   -DCMAKE_CXX_COMPILER="$CXX" \
-  -DCMAKE_C_FLAGS="-fPIC -fPIE -Oz" \
-  -DCMAKE_CXX_FLAGS="-fPIC -fPIE -Oz" \
-  -DCMAKE_EXE_LINKER_FLAGS="-pie -Wl,-z,max-page-size=16384" \
-  -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-z,max-page-size=16384" \
+  -DCMAKE_C_FLAGS="-fPIC -fPIE -Oz -ffile-prefix-map=$DESTDIR=" \
+  -DCMAKE_CXX_FLAGS="-fPIC -fPIE -Oz -ffile-prefix-map=$DESTDIR=" \
+  -DCMAKE_EXE_LINKER_FLAGS="-pie -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384" \
+  -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384" \
   -DDRACO_TESTS=OFF \
   -DBUILD_SHARED_LIBS=ON
 
-JOBS="$(nproc)"
-if [ "$JOBS" -gt 1 ]; then
-  JOBS=$((JOBS - 1))
-fi
+log "Compilando Draco con $JOBS nucleos"
 cmake --build . --parallel "$JOBS"
 
-echo "Instalando Draco en fake_root..."
+log "Instalando Draco en fake_root"
 DESTDIR="$DESTDIR" cmake --install .
 
-echo ""
-echo "=== VERIFICACION FINAL: Draco ==="
-OK=1
-if find "$FAKE_USR/lib" -maxdepth 1 -name 'libdraco*' | grep -q .; then
-  echo "  [OK] libdraco encontrado"
-else
-  echo "  [FALTA] libdraco NO encontrado"
-  OK=0
-fi
-if [ -f "$FAKE_USR/include/draco/compression/decode.h" ]; then
-  echo "  [OK] headers draco encontrados"
-else
-  echo "  [FALTA] headers draco NO encontrados"
-  OK=0
-fi
+log "Verificando la instalacion"
+need_file "$FAKE_USR/include/draco/compression/decode.h"
+DRACO_SO="$(find "$FAKE_USR/lib" -maxdepth 1 -name 'libdraco.so*' -print -quit)"
+[ -n "$DRACO_SO" ] || die "No se encontro libdraco.so tras la instalacion."
+while IFS= read -r lib; do
+  check_elf_16k "$lib"
+done < <(find "$FAKE_USR/lib" -maxdepth 1 -name 'libdraco.so*' -type f -print)
 
-echo ""
-echo "=== Verificando alineacion ELF 16KB (Draco) ==="
-verify_libs_alignment "$FAKE_USR/lib" "libdraco*.so*" || { echo "ERROR: alineacion incorrecta en Draco"; exit 1; }
+find "$FAKE_USR/include/draco" -maxdepth 2 -name '*.h' | sort | sed -n '1,10p'
 
-if [ "$OK" -eq 1 ]; then
-  echo "=== Draco instalado y verificado correctamente en fake_root ==="
-else
-  echo "=== ERROR: Draco incompleto ==="
-  exit 1
-fi
+log "Draco ${DRACO_VERSION} instalado y verificado en $FAKE_USR"

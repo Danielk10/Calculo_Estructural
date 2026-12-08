@@ -3,35 +3,54 @@
 [![Release](https://img.shields.io/badge/Release-v0.4.2-brightgreen.svg)](https://github.com/Danielk10/Calculo_Estructural/releases/tag/v0.4.2)
 [![Android](https://img.shields.io/badge/Android-7.0%2B%20(API%2024--37)-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
 [![Architecture](https://img.shields.io/badge/Architecture-ARM64--v8a%20(330%20Binaries)-blue?logo=arm&logoColor=white)](https://developer.android.com/ndk)
-[![CalculiX](https://img.shields.io/badge/CalculiX%20FEA-v2.23%20MT-darkgreen)](https://www.calculix.de)
-[![OpenCASCADE](https://img.shields.io/badge/OpenCASCADE-v8.0.0.p1%20glTF-orange)](https://www.opencascade.com)
-[![Gmsh](https://img.shields.io/badge/Gmsh-v5.0.0-red)](https://gmsh.info)
-[![oneTBB](https://img.shields.io/badge/oneTBB-v2021.13.0-blue)](https://github.com/uxlfoundation/oneTBB)
-[![Draco](https://img.shields.io/badge/Google%20Draco-v1.5.7-green)](https://github.com/google/draco)
-[![HDF5](https://img.shields.io/badge/HDF5-v2.3.0-purple)](https://www.hdfgroup.org)
+[![CalculiX](https://img.shields.io/badge/CalculiX%20build-v2.24%20MT-darkgreen)](https://www.calculix.de)
+[![OpenCASCADE](https://img.shields.io/badge/OpenCASCADE%20build-v8.0.2%20glTF-orange)](https://www.opencascade.com)
+[![Gmsh](https://img.shields.io/badge/Gmsh%20build-v4.15.2-red)](https://gmsh.info)
+[![oneTBB](https://img.shields.io/badge/oneTBB%20build-v2023.2.0-blue)](https://github.com/uxlfoundation/oneTBB)
+[![Draco](https://img.shields.io/badge/Google%20Draco%20build-v1.5.9-green)](https://github.com/google/draco)
+[![HDF5](https://img.shields.io/badge/HDF5%20build-v1.14.6-purple)](https://www.hdfgroup.org)
+[![VTK](https://img.shields.io/badge/VTK%20build-v9.7.2-lightgrey)](https://vtk.org)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 [![Gradle](https://img.shields.io/badge/Gradle-9.6.0-02303A?logo=gradle&logoColor=white)](https://gradle.org)
 [![AGP](https://img.shields.io/badge/AGP-9.5.1-green)](https://developer.android.com/build)
 
-**Structural Analysis FEA 3D** (`com.diamon.civil`) es una plataforma profesional de cálculo estructural y análisis por elementos finitos (FEA 3D) para Android. Integra de forma nativa los motores computacionales industriales **CalculiX (`ccx 2.23`)**, **OpenCASCADE Technology (`OCCT 8.0.0.p1`)** y **Gmsh** a través del **Android NDK (ARM64-v8a)** con enlaces de alto rendimiento en **Java, Kotlin y C++ (JNI)**.
+**Structural Analysis FEA 3D** (`com.diamon.civil`) es una plataforma profesional de cálculo estructural y análisis por elementos finitos (FEA 3D) para Android. Integra de forma nativa los motores computacionales industriales **CalculiX**, **OpenCASCADE Technology (OCCT)** y **Gmsh** a través del **Android NDK (ARM64-v8a)** con enlaces de alto rendimiento en **Java, Kotlin y C++ (JNI)**.
+
+> **Estado de la cadena nativa (diciembre de 2026).**
+> Los scripts de compilación de este repositorio preparan la próxima build con
+> **CalculiX 2.24**, **OCCT 8.0.2**, **Gmsh 4.15.2**, **HDF5 1.14.6**,
+> **MED 6.0.1**, **oneTBB 2023.2.0**, **Draco 1.5.9**, **VTK 9.7.2** y
+> **OpenBLAS 0.3.34**. Los binarios incluidos en la APK publicada
+> **v0.4.2** siguen siendo los de la build anterior (**CalculiX 2.23**,
+> **OCCT 8.0.0.p1**, **Gmsh 5.0.0** según la etiqueta comercial de la app,
+> **HDF5 2.3.0**). Las versiones publicadas no se actualizan en la
+> documentación hasta recompilar y validar la nueva cadena.
 
 ---
 
 ## 📜 Declaración de Licencia y Cumplimiento GPL v3.0
 
-### Proyecto basado en CalculiX 2.23 - Cumplimiento Copyleft GPL
-Este repositorio contiene el código Android de la aplicación y el núcleo integrado de **CalculiX Version 2.23** como solucionador por elementos finitos (FEA). Todo el proyecto conjunto está licenciado bajo **GNU General Public License v3.0 (GPLv3)** para cumplir estrictamente con las obligaciones copyleft de CalculiX.
+### Proyecto basado en CalculiX - Cumplimiento Copyleft GPL
+Este repositorio contiene el código Android de la aplicación y los scripts que
+construyen el núcleo de **CalculiX** como solucionador por elementos finitos
+(FEA). Los binarios publicados en la APK v0.4.2 corresponden a **CalculiX
+2.23**; la cadena de scripts ya prepara **CalculiX 2.24** para la próxima
+build. Todo el proyecto conjunto está licenciado bajo **GNU General Public
+License v3.0 (GPLv3)** para cumplir estrictamente con las obligaciones
+copyleft de CalculiX.
 
 Este proyecto se publica en **GitHub** y **Google Play Store**. La aplicación es **completamente gratuita**, sin compras internas ni suscripciones, y se financia únicamente con **anuncios de Google AdMob**.
 
 ---
 
-### ⚠️ Declaración Formal de Cumplimiento con la Licencia GPL de CalculiX 2.23
+### ⚠️ Declaración Formal de Cumplimiento con la Licencia GPL de CalculiX
 
 Se declara explícitamente que:
 
-1. **CalculiX Version 2.23 está distribuido bajo GNU General Public License (GPL)**.
-2. El ejecutable y librerías nativas fueron compilados el **Sun Oct 19 18:23:34 CEST 2025**.
+1. **CalculiX está distribuido bajo GNU General Public License (GPL)**. La
+   versión publicada en la APK v0.4.2 es **2.23**; la cadena de scripts de este
+   repositorio prepara **2.24** para la siguiente compilación.
+2. El ejecutable y librerías nativas publicados fueron compilados el **Sun Oct 19 18:23:34 CEST 2025**.
 3. **Copyright:** Guido Dhondt, 1998-2025.
 4. Todo el proyecto conjunto se licencia bajo **GNU GPL v3.0**.
 5. **Se publican versiones y APKs en GitHub y Google Play** (con monetización únicamente por anuncios).
@@ -55,7 +74,7 @@ Se declara explícitamente que:
 
 El proyecto integra las siguientes librerías científicas de código abierto:
 
-| Componente / Librería | Versión | Propósito en la Aplicación | Licencia | Página Oficial |
+| Componente / Librería | Versión publicada (APK v0.4.2) | Propósito en la Aplicación | Licencia | Página Oficial |
 | :--- | :--- | :--- | :--- | :--- |
 | **CalculiX (CCX)** | **2.23** | Motor físico y solucionador FEA estructural/volumétrico | **GNU GPL v2.0+** | [https://www.calculix.de](https://www.calculix.de) |
 | **OpenCASCADE (OCCT)** | **8.0.0.p1** | Núcleo CAD 3D, operaciones BRep, STEP/IGES, glTF y DRAWEXE | **GNU LGPL v2.1** | [https://www.opencascade.com](https://www.opencascade.com) |
@@ -77,11 +96,40 @@ El proyecto integra las siguientes librerías científicas de código abierto:
 | **iText 7 Core** | **7.2.5** | Generación de memorias de cálculo en PDF | **AGPL v3.0 / Commercial** | [https://itextpdf.com](https://itextpdf.com) |
 | **Código Android** | **v0.4.2** | Aplicación Android (Java, Kotlin, C++ JNI) | **GNU GPL v3.0** | [https://www.gnu.org/licenses/gpl-3.0.en.html](https://www.gnu.org/licenses/gpl-3.0.en.html) |
 
+> **Nota:** las etiquetas **Gmsh 5.0.0** y **HDF5 2.3.0** corresponden a la
+> nomenclatura con la que se publicó la APK v0.4.2. No son versiones
+> reproducibles de los proyectos upstream: Gmsh no tiene un release estable 5.x
+> y HDF5 2.3.0 no existe como tag oficial. La cadena nueva usa **Gmsh 4.15.2**
+> (última estable) y **HDF5 1.14.6** (rama requerida por MED 6.0.1).
+
+### Versiones objetivo de los scripts de compilación
+
+Estas son las versiones que descargan, verifican y compilan los scripts de este
+repositorio. Todavía **no están publicadas** en la APK hasta completar la
+recompilación y la validación.
+
+| Componente | Versión objetivo | Fijación |
+| :--- | :--- | :--- |
+| CalculiX (CCX) | **2.24** | SHA-256 del tar oficial |
+| SPOOLES | **2.2 MT** | SHA-256 + corrección oficial de CalculiX 2.24 |
+| ARPACK-NG | **3.9.1** | commit `40329031` |
+| OpenBLAS | **0.3.34** | commit `e0166008` (LP64) |
+| HDF5 | **1.14.6** | tag `hdf5_1.14.6`, commit `7bf34044` |
+| libaec (SZIP) | **1.1.8** | tag `v1.1.8`, commit `f495d532` |
+| MEDfile | **6.0.1** | tag `v6.0.1`, commit `2802c288` |
+| oneTBB | **2023.2.0** | tag `v2023.2.0`, commit `41158a44` |
+| Google Draco | **1.5.9** | commit `55462882` |
+| RapidJSON | **1.1.0** | tag `v1.1.0`, commit `f54b0e47` |
+| Tcl / Tk | **8.6.18** | tags `core-8-6-18` |
+| OCCT | **8.0.2** | tag `V8_0_2` |
+| Gmsh | **4.15.2** | tag `gmsh_4_15_2`, commit `657c8e91` |
+| VTK | **9.7.2** | tag `v9.7.2`, commit `695092e2` |
+
 ---
 
 ## 🔒 Términos de Licencia GPL v3.0
 
-Todo el proyecto (código de la aplicación + CalculiX 2.23) se distribuye bajo la licencia **GNU General Public License v3.0**:
+Todo el proyecto (código de la aplicación + CalculiX) se distribuye bajo la licencia **GNU General Public License v3.0**. La APK publicada v0.4.2 incluye CalculiX 2.23; la cadena de scripts prepara CalculiX 2.24:
 
 > **CalculiX comes with ABSOLUTELY NO WARRANTY. This is free software, and you are welcome to redistribute it under certain conditions, see gpl.htm**
 >
@@ -102,7 +150,11 @@ Todo el proyecto (código de la aplicación + CalculiX 2.23) se distribuye bajo 
 
 ---
 
-## 📌 Aviso de Copyright de CalculiX 2.23
+## 📌 Aviso de Copyright de CalculiX
+
+El siguiente aviso corresponde al binario **publicado en la APK v0.4.2**
+(CalculiX 2.23). Al recompilar con la cadena nueva se actualizará el aviso a
+CalculiX 2.24.
 
 ```
 Copyright © Guido Dhondt, 1998-2025.
@@ -122,8 +174,8 @@ the Free Software Foundation; see gpl.htm.
 
 ## 📌 Aclaraciones Técnicas y de Licencia
 
-- **Todo el proyecto (código Android + CalculiX 2.23)** se licencia bajo **GNU GPL v3.0** para satisfacer las condiciones copyleft de CalculiX.
-- **Se utiliza el código fuente oficial de CalculiX 2.23** ([calculix.de](https://www.calculix.de)).
+- **Todo el proyecto (código Android + CalculiX)** se licencia bajo **GNU GPL v3.0** para satisfacer las condiciones copyleft de CalculiX.
+- **Se utiliza el código fuente oficial de CalculiX** ([calculix.de](https://www.calculix.de)): 2.23 en la APK publicada y 2.24 en la cadena de scripts.
 - **Se incluye el parche oficial de SPOOLES 2.2 MT de Netlib** con soporte multihilo OpenMP.
 - **Se incluye el parche de Android para OpenCASCADE (`DRAWEXE`)** evitando bloqueos de `fdsan` en Android 11+ mediante `libfdsan_bypass.so`.
 
@@ -132,7 +184,7 @@ the Free Software Foundation; see gpl.htm.
 ## 🌟 Módulos y Capacidades del Sistema
 
 ### 1. 🏗️ Módulo de Cálculo Estructural (Pórticos, Vigas, Cerchas, Losas y Muros)
-- **Motor de Cálculo Real Integrado:** **CalculiX (`ccx 2.23`)** resolviendo formulaciones de vigas elásticas Timoshenko (`B31`, `B32`), losas cáscara (`S4R`) y muros de cortante en tensión plana (`CPS4`).
+- **Motor de Cálculo Real Integrado:** **CalculiX (`ccx`)** resolviendo formulaciones de vigas elásticas Timoshenko (`B31`, `B32`), losas cáscara (`S4R`) y muros de cortante en tensión plana (`CPS4`). La APK publicada usa 2.23; la cadena nueva prepara 2.24.
 - **Lienzo Gráfico 2D Interactivo (`GridEditorView`):**
   - Trazado de nudos, barras y paneles con ajuste a cuadrícula (*Snap-to-Grid* a $0.5\text{ m}$).
   - Asignación rápida de apoyos: Empotrado (*Fixed*), Articulado (*Pinned*), Rodillo móvil (*Roller*) y Libre (*Free*).
@@ -160,13 +212,13 @@ the Free Software Foundation; see gpl.htm.
 ---
 
 ### 2. 🧊 Módulo de Sólidos 3D y Modelado CAD (OpenCASCADE & Gmsh)
-- **Modelador Paramétrico CAD (OCCT 8.0.0.p1):**
+- **Modelador Paramétrico CAD (OCCT):**
   - Primitivas volumétricas continuas: Bloque (`Box`), Cilindro (`Cylinder`), Esfera (`Sphere`).
   - Operaciones de modificación: Redondeos de aristas (`Fillet`), Achaflanado (`Chamfer`), Extrusión (`Extrude`).
   - Operaciones Booleanas BRep: Unión (`BRepAlgoAPI_Fuse`), Corte / Perforación (`BRepAlgoAPI_Cut`) e Intersección (`BRepAlgoAPI_Common`).
 - **Importador CAD Universal:**
   - Compatibilidad completa con **STEP (`.step`, `.stp`)**, **IGES (`.iges`, `.igs`)**, **BREP (`.brep`)**, **STL (`.stl`)** y scripts de Gmsh **(`.geo`)**.
-- **Generador de Mallas Tetraédricas Cuadráticas (Gmsh 5.0.0):**
+- **Generador de Mallas Tetraédricas Cuadráticas (Gmsh):**
   - Elementos de alto orden **`C3D10` (Tetraedro Cuadrático de 10 nodos)** sin bloqueo por cortante (*shear locking*).
   - Elementos estructurados `C3D8`/`C3D20` (Hexaedros) y `C3D6`/`C3D15` (Prismas).
 - **Condiciones de Borde y Cargas en Superficies:**
@@ -180,7 +232,7 @@ the Free Software Foundation; see gpl.htm.
 
 ### 3. 🖥️ Módulo Terminal Integrada para Ingeniería
 - **Consola NDK Interactiva:**
-  - Ejecución directa de binarios nativos: `DRAWEXE` (OpenCASCADE), `gmsh` (Mallador 3D) y `ccx` (CalculiX 2.23 multihilo).
+  - Ejecución directa de binarios nativos: `DRAWEXE` (OpenCASCADE), `gmsh` (Mallador 3D) y `ccx` (CalculiX multihilo).
   - Comandos integrados de diagnóstico: `test-gmsh`, `test-draw`, `test-occt`, `ls`, `pwd`, `cat`.
   - Historial de comandos persistente y copia de registros al portapapeles con un toque.
 
@@ -196,10 +248,10 @@ the Free Software Foundation; see gpl.htm.
 
 ### 5. ⚡ Ecosistema Científico Nativo ARM64-v8a (oneTBB, Google Draco & Suite HDF5)
 - **Paralelismo Multihilo con oneTBB (`libtbb.so`, `libtbbmalloc.so`):**
-  - Motor de tareas concurrentes y asignador de memoria de alto desempeño que acelera los algoritmos de modelado B-Rep y operaciones booleanas pesadas de OpenCASCADE 8.0.0.
-- **Compresión Geométrica 3D Ultrarrápida (Google Draco 1.5.7):**
+  - Motor de tareas concurrentes y asignador de memoria de alto desempeño que acelera los algoritmos de modelado B-Rep y operaciones booleanas pesadas de OpenCASCADE.
+- **Compresión Geométrica 3D Ultrarrápida (Google Draco):**
   - Módulos nativos (`draco_decoder`, `draco_encoder`) para compactar y descomprimir mallas 3D complejas con reducciones superiores al 90%, garantizando máxima fluidez en el visor 3D interactivo para dispositivos móviles.
-- **Almacenamiento Científico Jerárquico (HDF5 2.3.0 & MEDfile 6.0.1):**
+- **Almacenamiento Científico Jerárquico (HDF5 & MEDfile):**
   - Ecosistema completo para gestión de matrices de rigidez, historias temporales y grandes mallas de elementos finitos con compresión sin pérdidas vía SZIP (`libsz.so`) y codificación de entropía adaptativa (`libaec.so`).
   - Suite de utilidades de consola (`h5dump`, `h5ls`, `h5diff`, `h5repack`, `h5copy`, `h5stat`, `h5clear`) operables directamente desde la terminal interna.
 - **Intercambio CAD Moderno (OpenCASCADE glTF):**
@@ -210,6 +262,9 @@ the Free Software Foundation; see gpl.htm.
 ---
 
 ## 🛠️ Especificaciones Técnicas del Proyecto
+
+Las siguientes especificaciones describen la **APK publicada v0.4.2**. Las
+versiones que prepara la cadena de scripts se listan en la sección anterior.
 
 | Parámetro | Configuración / Versión |
 | :--- | :--- |
@@ -251,9 +306,24 @@ Calculo_Estructural/
 │   ├── src/main/cpp/                       # Código fuente nativo C++ (JNI, frd_converter)
 │   └── src/main/assets/data/data/.../files/# Assets de ingeniería (OpenCASCADE, Tcl/Tk, etc.)
 ├── sample_models/                          # Modelos de prueba (STEP, IGES, BREP, GEO, INP)
+├── build_openblas_custom.sh                # OpenBLAS 0.3.34 (LP64)
+├── build_libaec_custom.sh                  # libaec/SZIP 1.1.8
+├── build_hdf5_custom.sh                    # HDF5 1.14.6 (C/C++/Fortran/HL/tools)
+├── build_medfile_custom.sh                 # MEDfile 6.0.1 sobre HDF5 1.14
+├── build_spooles_custom.sh                 # SPOOLES 2.2 MT + corrección CalculiX 2.24
+├── build_arpack_custom.sh                  # ARPACK-NG 3.9.1
+├── build_onetbb_custom.sh                  # oneTBB 2023.2.0
+├── build_draco_custom.sh                   # Google Draco 1.5.9
+├── build_rapidjson_custom.sh               # RapidJSON 1.1.0
+├── build_tcl_custom.sh                     # Tcl 8.6.18
+├── build_tk_custom.sh                      # Tk 8.6.18
+├── build_occt_custom.sh                    # OpenCASCADE 8.0.2 + DRAWEXE
+├── build_gmsh_hdf5_custom.sh               # Gmsh 4.15.2 con OCCT/HDF5/MED
+├── build_vtk_custom.sh                     # VTK 9.7.2 (unica variante VTK)
+├── build_calculix_custom.sh                # CalculiX 2.24 (SPOOLES MT, ARPACK, OpenMP)
 ├── setup-sdk.sh                            # Script de instalación y configuración de Android SDK/NDK
-├── preparar_calculix.sh                    # Script de configuración de dependencias de CalculiX
-├── preparar_opensees.sh                    # Script de entorno virtual aislado OpenSees (Python 3.11)
+├── preparar_calculix.sh                    # Comprobación del entorno de CalculiX (INSTALL_DEPS=1 opt-in)
+├── preparar_opensees.sh                    # Entorno virtual aislado OpenSees (INSTALL_DEPS=1 opt-in)
 ├── validate_with_opensees.py               # Suite de validación estructural independiente con OpenSees
 ├── validate_all_presets_calculix_opensees.py # Validación comparativa completa de los 12 presets (CalculiX vs OpenSees)
 ├── simulate_structural_ui_and_physics.py   # Simulación local y comprobación física de presets con ccx
@@ -265,6 +335,57 @@ Calculo_Estructural/
 ├── RELEASE_NOTES.md                        # Historial detallado de cambios y versiones
 ├── GEMINI.md                               # Instrucciones de compilación y publicación
 ```
+
+---
+
+## 🧱 Cadena de Compilación Nativa
+
+Los scripts son autocontenidos: fijan versión y commit, descargan la fuente,
+verifican la integridad, compilan con `clang`/`gfortran` de Termux, instalan en
+`$FAKE_USR` y comprueban la alineación ELF de 16 KB. **No ejecutan
+`pkg update` ni instalan paquetes del sistema**; las dependencias deben estar
+presentes antes de empezar.
+
+```bash
+export DESTDIR="${DESTDIR:-$HOME/fake_root}"   # prefijo de instalacion
+export JOBS="$(nproc)"                          # paralelismo
+
+# 1. Base numerica y compresion cientifica
+./build_openblas_custom.sh
+./build_libaec_custom.sh
+./build_hdf5_custom.sh
+./build_medfile_custom.sh
+
+# 2. Solver de CalculiX
+./build_spooles_custom.sh
+./build_arpack_custom.sh
+./build_calculix_custom.sh
+
+# 3. CAD, mallas, visualizacion y utilidades
+./build_rapidjson_custom.sh
+./build_onetbb_custom.sh
+./build_draco_custom.sh
+./build_tcl_custom.sh
+./build_tk_custom.sh
+./build_occt_custom.sh
+./build_gmsh_hdf5_custom.sh
+./build_vtk_custom.sh
+```
+
+Notas:
+
+- `build_calculix_custom.sh` requiere `libomp` de Termux y las librerías de
+  SPOOLES/ARPACK/OpenBLAS ya instaladas en `$FAKE_USR`.
+- `build_tk_custom.sh` requiere Tcl y las bibliotecas X11 de Termux.
+- `build_occt_custom.sh` consume Tcl/Tk, RapidJSON, oneTBB y Draco.
+- `build_gmsh_hdf5_custom.sh` consume OCCT, HDF5, MED y OpenBLAS; CGNS y
+  OpenMP se habilitan solo si están disponibles.
+- `build_vtk_custom.sh` es la **única variante VTK** del repositorio. Usa el
+  clang de Termux y el NDK solo como fuente de headers y `native_app_glue`;
+  enlaza contra GLES/EGL, no contra X11/OpenGL de escritorio.
+- `preparar_calculix.sh` y `preparar_opensees.sh` solo comprueban el entorno
+  por defecto. Para instalar dependencias en un host Debian/Ubuntu hay que
+  pedirlo explícitamente con `INSTALL_DEPS=1`.
 
 ---
 
@@ -319,20 +440,21 @@ chmod +x setup-sdk.sh
 
 ### 📖 Manuales de Referencia y Documentación Oficial de Solvers
 
-- **Manual Oficial CalculiX CrunchiX (CCX):** Documentación técnica de teoría de elementos finitos, formulación matemática de elementos, tarjetas de análisis `.inp` y casos de validación: [Manual Oficial CCX 2.23 (PDF)](http://www.dhondt.de/ccx_2.23.pdf) / [Sitio Oficial de CalculiX](https://www.calculix.de).
+- **Manual Oficial CalculiX CrunchiX (CCX):** Documentación técnica de teoría de elementos finitos, formulación matemática de elementos, tarjetas de análisis `.inp` y casos de validación: [Manual Oficial CCX 2.24 (PDF)](http://www.dhondt.de/ccx_2.24.pdf) / [Manual CCX 2.23 (PDF, APK publicada)](http://www.dhondt.de/ccx_2.23.pdf) / [Sitio Oficial de CalculiX](https://www.calculix.de).
 - **Manual Oficial CalculiX GraphiX (CGX):** Guía completa de pre y post-procesamiento, generación de mallas y visualización de resultados: [Manual Oficial CGX 2.22 (PDF)](http://www.dhondt.de/cgx_2.22.pdf) / [Sitio Oficial](http://www.dhondt.de).
 - **Manual Oficial de Usuario Gmsh:** Referencia técnica del generador de mallas 1D/2D/3D y especificación de scripts `.geo`: [https://gmsh.info/doc/texinfo/gmsh.html](https://gmsh.info/doc/texinfo/gmsh.html).
-- **Documentación OpenCASCADE Technology (OCCT 8.0.0.p1):** Manual de modelado B-Rep, arquitectura geométrica y DRAW Test Harness: [https://dev.opencascade.org/doc/overview/html/](https://dev.opencascade.org/doc/overview/html/).
+- **Documentación OpenCASCADE Technology (OCCT):** Manual de modelado B-Rep, arquitectura geométrica y DRAW Test Harness: [https://dev.opencascade.org/doc/overview/html/](https://dev.opencascade.org/doc/overview/html/).
 - **Documentación The HDF Group (HDF5):** Especificaciones del formato de persistencia científica jerárquica y herramientas de análisis: [https://www.hdfgroup.org](https://www.hdfgroup.org).
 - **Documentación Google Draco:** Especificación de algoritmos de compresión geométrica 3D: [https://google.github.io/draco/](https://google.github.io/draco/).
 - **Documentación oneAPI Threading Building Blocks (oneTBB):** Guía de arquitectura concurrente y paralelismo de memoria: [https://uxlfoundation.github.io/oneTBB/](https://uxlfoundation.github.io/oneTBB/).
 
 ---
 
-**Versión de CalculiX:** 2.23  
-**Versión de OpenCASCADE:** 8.0.0.p1  
-**Versión de Gmsh:** 5.0.0  
-**Copyright de CalculiX:** Guido Dhondt, 1998-2025  
+- **Versión publicada de CalculiX:** 2.23
+- **Versión publicada de OpenCASCADE:** 8.0.0.p1
+- **Versión publicada de Gmsh (etiqueta de la app):** 5.0.0
+- **Versión objetivo de los scripts:** CalculiX 2.24 · OCCT 8.0.2 · Gmsh 4.15.2 · HDF5 1.14.6 · VTK 9.7.2
+- **Copyright de CalculiX:** Guido Dhondt, 1998-2025
 
 ## 👤 Autor
 
