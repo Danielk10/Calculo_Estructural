@@ -48,8 +48,9 @@ Para lograr una compilación exitosa en el entorno Termux, se aplican los
 siguientes ajustes automáticos:
 
 1. **OpenMP (`omp_lib`):** Reemplazo de `use omp_lib` por
-   `include "omp_lib.h"` y generación de un header con las declaraciones
-   necesarias.
+   `include "omp_lib.h"`, generación del header con las declaraciones
+   necesarias y reordenación del include detrás de `implicit none` cuando
+   corresponde (`mafillprhs.f`, `mafillv1rhs.f`, `mafillv2rhs.f`).
 2. **`matvec_struct.f`:** Eliminación de `IMPLICIT NONE` para evitar conflictos
    con declaraciones de atributos.
 3. **`readnewmesh.c`:** **No requiere parche en 2.24.** `readnewmesh()` ya
@@ -61,12 +62,13 @@ siguientes ajustes automáticos:
 
 El proceso automatizado genera un `Makefile_android` personalizado:
 
-- **Flags clave:** `-fopenmp=libomp`, `-pthread`,
+- **Flags clave:** `-fopenmp=libgomp`, `-pthread`,
   `-ffile-prefix-map=$DESTDIR=`, `-pie`,
   `-Wl,-z,max-page-size=16384`.
 - **Enlazado:** Se utiliza `gfortran` (`FC`) como enlazador final para resolver
-  dependencias de Fortran, incluyendo explícitamente `-lomp`, `-lopenblas` y las
-  librerías estáticas de SPOOLES y ARPACK.
+  dependencias de Fortran, incluyendo `-lopenblas` y las librerías estáticas de
+  SPOOLES y ARPACK. No se enlaza `-lomp`: `gfortran -fopenmp` aporta `libgomp`
+  y así todo el ejecutable usa un único runtime OpenMP.
 - **`buildinfo.o`:** Se compila y enlaza aparte porque `buildinfo.c` no forma
   parte de `SCCXC` y guarda la fecha de compilación. El Makefile oficial de
   2.24 lo requiere para el objetivo `ccx_2.24.a`.

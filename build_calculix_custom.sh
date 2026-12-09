@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # ---------- Configuracion autocontenida ----------
-# CalculiX 2.24 con SPOOLES MT, ARPACK, OpenBLAS y OpenMP (libomp).
+# CalculiX 2.24 con SPOOLES MT, ARPACK, OpenBLAS y OpenMP (libgomp).
 # No instala paquetes: todas las dependencias deben existir en fake_root.
 export APP_PREFIX="${APP_PREFIX:-/data/data/com.diamon.civil/files/usr}"
 export DESTDIR="${DESTDIR:-${DEST_DIR:-$HOME/fake_root}}"
@@ -92,9 +92,6 @@ need_file "$FAKE_USR/lib/libopenblas.so"
 need_file "$FAKE_USR/lib/libarpack.a"
 need_file "$FAKE_USR/lib/libspooles.a"
 need_file "$FAKE_USR/lib/libspoolesMT.a"
-[ -f "$TMX_PREFIX/lib/libomp.so" ] \
-  || die "Falta libomp en $TMX_PREFIX/lib. Instala libomp manualmente antes de compilar CalculiX."
-
 export CC="${CC:-clang}"
 export CXX="${CXX:-clang++}"
 export FC="${FC:-gfortran}"
@@ -123,6 +120,21 @@ cat > omp_lib.h <<'EOF'
       external omp_set_num_threads
 EOF
 
+# 1b) En Fortran, "implicit none" debe preceder a cualquier declaración.
+#     Al convertir "use omp_lib" en un include, en algunos archivos el
+#     include quedó antes de "implicit none". Se mueve detrás para que
+#     gfortran no lo interprete como una declaración previa.
+for f in ./*.f; do
+  grep -q 'include "omp_lib.h"' "$f" || continue
+  inc_line="$(grep -n 'include "omp_lib.h"' "$f" | head -n1 | cut -d: -f1 || true)"
+  imp_line="$(grep -niE '^[[:space:]]*implicit[[:space:]]+none[[:space:]]*$' "$f" \
+    | head -n1 | cut -d: -f1 || true)"
+  if [ -n "$inc_line" ] && [ -n "$imp_line" ] && [ "$inc_line" -lt "$imp_line" ]; then
+    sed -i -e "${inc_line}d" \
+      -e "${imp_line}a\\      include \"omp_lib.h\"" "$f"
+  fi
+done
+
 # 2) matvec_struct.f: quitar IMPLICIT NONE
 sed -i '/IMPLICIT[[:space:]][[:space:]]*NONE/Id' matvec_struct.f
 
@@ -134,10 +146,12 @@ sed -i '/IMPLICIT[[:space:]][[:space:]]*NONE/Id' matvec_struct.f
 log "Generando Makefile_android"
 
 # -ffile-prefix-map elimina el prefijo de fake_root de las rutas embebidas.
-COMMON_CFLAGS="-Wall -O2 -fPIC -fPIE -ffile-prefix-map=$DESTDIR= -I$FAKE_USR/include -I$FAKE_USR/include/spooles -I$TMX_PREFIX/include -fopenmp=libomp -pthread -DARCH=\"Linux\" -DSPOOLES -DARPACK -DMATRIXSTORAGE -DNETWORKOUT -DUSE_MT"
+# Se usa libgomp (GNU OpenMP) para C y Fortran: gfortran ya enlaza ese runtime
+# y asi se evita mezclar libgomp con libomp en el mismo ejecutable.
+COMMON_CFLAGS="-Wall -O2 -fPIC -fPIE -ffile-prefix-map=$DESTDIR= -I$FAKE_USR/include -I$FAKE_USR/include/spooles -I$TMX_PREFIX/include -fopenmp=libgomp -pthread -DARCH=\"Linux\" -DSPOOLES -DARPACK -DMATRIXSTORAGE -DNETWORKOUT -DUSE_MT"
 COMMON_FFLAGS="-Wall -O2 -fPIC -fPIE -cpp -fallow-argument-mismatch -Wno-error -fopenmp"
 COMMON_LDFLAGS="-pie -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 -L$FAKE_USR/lib -L$TMX_PREFIX/lib -fopenmp -pthread"
-LIBS="$FAKE_USR/lib/libarpack.a $FAKE_USR/lib/libspoolesMT.a $FAKE_USR/lib/libspooles.a -lopenblas -lomp -lm -lc"
+LIBS="$FAKE_USR/lib/libarpack.a $FAKE_USR/lib/libspoolesMT.a $FAKE_USR/lib/libspooles.a -lopenblas -lm -lc"
 
 rm -f Makefile_android
 printf '.c.o :

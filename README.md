@@ -177,6 +177,7 @@ the Free Software Foundation; see gpl.htm.
 - **Todo el proyecto (código Android + CalculiX)** se licencia bajo **GNU GPL v3.0** para satisfacer las condiciones copyleft de CalculiX.
 - **Se utiliza el código fuente oficial de CalculiX** ([calculix.de](https://www.calculix.de)): 2.23 en la APK publicada y 2.24 en la cadena de scripts.
 - **Se incluye el parche oficial de SPOOLES 2.2 MT de Netlib** con soporte multihilo OpenMP.
+- **CalculiX usa GNU OpenMP (`libgomp`)** para C y Fortran; se evita mezclar `libgomp` y `libomp` en el mismo ejecutable.
 - **Se incluye el parche de Android para OpenCASCADE (`DRAWEXE`)** evitando bloqueos de `fdsan` en Android 11+ mediante `libfdsan_bypass.so`.
 
 ---
@@ -374,8 +375,9 @@ export JOBS="$(nproc)"                          # paralelismo
 
 Notas:
 
-- `build_calculix_custom.sh` requiere `libomp` de Termux y las librerías de
-  SPOOLES/ARPACK/OpenBLAS ya instaladas en `$FAKE_USR`.
+- `build_calculix_custom.sh` requiere `gfortran` de Termux (que aporta
+  `libgomp`) y las librerías de SPOOLES/ARPACK/OpenBLAS ya instaladas en
+  `$FAKE_USR`. No requiere `libomp`.
 - `build_tk_custom.sh` requiere Tcl y las bibliotecas X11 de Termux.
 - `build_occt_custom.sh` consume Tcl/Tk, RapidJSON, oneTBB y Draco.
 - `build_gmsh_hdf5_custom.sh` consume OCCT, HDF5, MED y OpenBLAS; CGNS y
