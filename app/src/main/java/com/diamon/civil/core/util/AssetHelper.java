@@ -395,8 +395,10 @@ public class AssetHelper {
         ok &= linkTool(new File(usrLib, "libmedimport.so.0.4.3"), "libmedimport_v0_4_3.so");
         ok &= linkTool(new File(usrLib, "libopenblas.so"), "libopenblas.so");
         ok &= linkTool(new File(usrLib, "libopenblas.so.0"), "libopenblas_v0.so");
-        ok &= linkTool(new File(usrLib, "libopenblasp-r0.3.33.dev.so"), "libopenblasp-r0.3.33.dev.so");
-        ok &= linkTool(new File(usrLib, "libopenblasp-r0.3.34.dev.so"), "libopenblasp-r0.3.34.dev.so");
+        ok &= linkTool(new File(usrLib, "libopenblasp-r0.3.34.so"), "libopenblasp-r0.3.34.so");
+        // Limpieza de enlaces de versiones anteriores de OpenBLAS
+        new File(usrLib, "libopenblasp-r0.3.33.dev.so").delete();
+        new File(usrLib, "libopenblasp-r0.3.34.dev.so").delete();
         ok &= linkTool(new File(usrLib, "libpng16.so"), "libpng16.so");
         ok &= linkTool(new File(usrLib, "libtcl8.6.so"), "libtcl8.6.so");
         ok &= linkTool(new File(usrLib, "libtk8.6.so"), "libtk8.6.so");

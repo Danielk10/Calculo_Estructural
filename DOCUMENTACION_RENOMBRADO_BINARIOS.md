@@ -305,8 +305,7 @@
 | libmedimport.so.0.4.3 | libmedimport_v0_4_3.so | Normalizada versión 0.4.3 en el nombre |
 | libopenblas.so | libopenblas.so | Ya cumple |
 | libopenblas.so.0 | libopenblas_v0.so | Normalizada versión 0 en el nombre |
-| libopenblasp-r0.3.33.dev.so | libopenblasp-r0.3.33.dev.so | Ya cumple |
-| libopenblasp-r0.3.34.dev.so | libopenblasp-r0.3.34.dev.so | Ya cumple |
+| libopenblasp-r0.3.34.so | libopenblasp-r0.3.34.so | Ya cumple (sustituye a 0.3.33.dev y 0.3.34.dev) |
 | libpng16.so | libpng16.so | Ya cumple |
 | libsz.so | libsz.so | Ya cumple |
 | libsz.so.2 | libsz_v2.so | Normalizada versión 2 en el nombre |

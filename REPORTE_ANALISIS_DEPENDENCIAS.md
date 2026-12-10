@@ -6144,7 +6144,7 @@
 | libdl.so | Sistema Android | No |
 | libc.so | Sistema Android | No |
 
-### libopenblasp-r0.3.34.dev.so
+### libopenblasp-r0.3.34.so
 | Dependencia | Clasificación | Presente en carpeta? |
 |---|---|---|
 | libm.so | Sistema Android | No |
