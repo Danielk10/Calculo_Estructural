@@ -12,6 +12,12 @@ JOBS="${JOBS:-$(nproc)}"
 OPENBLAS_VERSION="${OPENBLAS_VERSION:-0.3.34}"
 OPENBLAS_COMMIT="${OPENBLAS_COMMIT:-e0166008be8e466242aa76b2ff75ce3f0fbf574a}"
 OPENBLAS_MAX_THREADS="${OPENBLAS_MAX_THREADS:-$(nproc)}"
+# Nunca compilar por debajo de 8 hilos: la APK puede ejecutarse en telefonos
+# de 8 nucleos aunque el equipo que compila tenga menos. OpenBLAS ajusta el
+# numero real de hilos a los nucleos disponibles en tiempo de ejecucion.
+if [ "$OPENBLAS_MAX_THREADS" -lt 8 ]; then
+  OPENBLAS_MAX_THREADS=8
+fi
 SRC="$HOME/OpenBLAS-${OPENBLAS_VERSION}"
 
 log() {
