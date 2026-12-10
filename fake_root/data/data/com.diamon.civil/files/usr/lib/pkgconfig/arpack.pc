@@ -1,7 +1,7 @@
 prefix=/data/data/com.diamon.civil/files/usr
 exec_prefix=${prefix}
 libdir=/data/data/com.diamon.civil/files/usr/lib
-includedir=/data/data/com.diamon.civil/files/usr/include
+includedir=/data/data/com.diamon.civil/files/usr/include/arpack
 
 Name: arpack
 Description: Collection of Fortran77 subroutines designed to solve large scale eigenvalue problems
@@ -9,4 +9,4 @@ Version: 3.9.1
 URL: https://github.com/opencollab/arpack-ng/
 Libs: -L${libdir} -larpack
 Libs.private: -lopenblas
-Cflags: -I${includedir}/arpack
+Cflags: -I${includedir}
