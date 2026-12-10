@@ -6,6 +6,8 @@
 # CCX_NPROC_EQUATION_SOLVER, tambien el solver SPOOLES MT.
 # CCX_NPROC_EQUATION_SOLVER tiene prioridad para SPOOLES; se fija al
 # mismo valor para que ambos usen todos los nucleos.
+# OPENBLAS_NUM_THREADS se fija explicitamente para que OpenBLAS no dependa
+# del valor de OMP_NUM_THREADS como respaldo.
 
 set -euo pipefail
 
@@ -33,6 +35,7 @@ echo "================================================="
 echo "  Ejecutando Prueba SECUENCIAL (1 Nucleo)"
 echo "================================================="
 export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
 export CCX_NPROC_EQUATION_SOLVER=1
 rm -f spooles.out
 time "$CCX" -i test_calculix
@@ -47,6 +50,7 @@ echo "================================================="
 echo "  Ejecutando Prueba PARALELA ($NPROC Nucleos)"
 echo "================================================="
 export OMP_NUM_THREADS="$NPROC"
+export OPENBLAS_NUM_THREADS="$NPROC"
 export CCX_NPROC_EQUATION_SOLVER="$NPROC"
 rm -f spooles.out
 time "$CCX" -i test_calculix

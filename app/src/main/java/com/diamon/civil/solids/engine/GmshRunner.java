@@ -332,6 +332,7 @@ public class GmshRunner {
         int availableCores = Runtime.getRuntime().availableProcessors();
         String threadsStr = String.valueOf(availableCores);
         env.put("OMP_NUM_THREADS", threadsStr);
+        env.put("OPENBLAS_NUM_THREADS", threadsStr);
         env.put("OMP_STACKSIZE", "128M");
 
         File usrLib = filesDir != null ? new File(filesDir, "usr/lib") : null;

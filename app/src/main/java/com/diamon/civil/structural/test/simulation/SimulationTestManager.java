@@ -82,6 +82,7 @@ public class SimulationTestManager {
             env.put("PATH", usrBin + System.getenv("PATH"));
             String numCores = String.valueOf(Runtime.getRuntime().availableProcessors());
             env.put("OMP_NUM_THREADS", numCores);
+            env.put("OPENBLAS_NUM_THREADS", numCores);
             env.put("CCX_NPROC_EQUATION_SOLVER", numCores);
             
             Process process = pb.start();

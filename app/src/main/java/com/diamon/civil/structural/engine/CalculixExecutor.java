@@ -179,6 +179,9 @@ public class CalculixExecutor {
 
             env.put("OMP_NUM_THREADS", threadsStr);
             env.put("OMP_STACKSIZE", "128M");
+            // OpenBLAS reads this at library initialization; do not rely only
+            // on the OMP fallback when ccx or another child uses OpenBLAS.
+            env.put("OPENBLAS_NUM_THREADS", threadsStr);
             env.put("CCX_NPROC_EQUATION_SOLVER", threadsStr);
 
             File usrLib = filesDir != null ? new File(filesDir, "usr/lib") : null;

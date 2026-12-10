@@ -61,6 +61,7 @@ Desde la terminal puedes moverte libremente entre los diferentes directorios gen
 ### 1.3 Variables de Entorno del Kernel de Ejecución
 Cuando la terminal lanza un binario como `ccx` o `DRAWEXE`, `CalculixExecutor` configura dinámicamente el entorno de ejecución:
 - `OMP_NUM_THREADS`: Se establece automáticamente al total de núcleos de CPU detectados en el dispositivo (`Runtime.getRuntime().availableProcessors()`), habilitando paralelismo OpenMP masivo.
+- `OPENBLAS_NUM_THREADS`: Se fija al mismo número de núcleos para que OpenBLAS no dependa únicamente de `OMP_NUM_THREADS` como respaldo.
 - `CCX_NPROC_EQUATION_SOLVER`: Configura el solucionador SPOOLES multihilo al número óptimo de núcleos.
 - `OMP_STACKSIZE=64M`: Pila de memoria extendida para evitar desbordamientos en matrices de rigidez gigantescas.
 - `LD_PRELOAD=libfdsan_bypass.so`: Previene fallos de descriptores de archivo en Android 11+ al ejecutar `DRAWEXE`.

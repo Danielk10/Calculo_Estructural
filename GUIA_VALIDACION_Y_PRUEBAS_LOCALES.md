@@ -239,6 +239,8 @@ java -cp . Launcher
 ### Paso 5.4: Resolución FEA con CalculiX (`ccx`)
 ```bash
 export OMP_NUM_THREADS=4
+export OPENBLAS_NUM_THREADS=4
+export CCX_NPROC_EQUATION_SOLVER=4
 ccx -i cantilever
 ```
 
