@@ -108,8 +108,25 @@ export COMMON_CFLAGS="-fPIC -fPIE -O2 -ffile-prefix-map=$DESTDIR= -I$FAKE_USR/in
 export COMMON_CXXFLAGS="$COMMON_CFLAGS"
 export COMMON_FFLAGS="-fPIC -fPIE -O2 -fallow-argument-mismatch -Wno-error"
 export BASE_LDFLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 -L$FAKE_USR/lib -L$TMX_PREFIX/lib"
-export EXE_LDFLAGS="-pie $BASE_LDFLAGS"
-export SHARED_LDFLAGS="$BASE_LDFLAGS"
+
+# Gmsh usa std::complex y el backend emite llamadas a __muldc3/__mulsc3, que
+# solo existen en compiler-rt. Sin este archivo la shared library queda con
+# simbolos sin resolver y Android falla al cargarla:
+#   cannot locate symbol "__muldc3" referenced by libgmsh.so
+RT_BUILTINS="$(clang -rtlib=compiler-rt -print-libgcc-file-name 2>/dev/null || true)"
+if [ ! -f "$RT_BUILTINS" ]; then
+  RT_BUILTINS="$(find "$TMX_PREFIX/lib/clang" -name 'libclang_rt.builtins-*-android.a' 2>/dev/null | head -n 1)"
+fi
+if [ -n "$RT_BUILTINS" ] && [ -f "$RT_BUILTINS" ]; then
+  log "Enlazando compiler-rt builtins: $RT_BUILTINS"
+  RT_LDFLAGS="-Wl,--push-state,--whole-archive,$RT_BUILTINS,--pop-state"
+else
+  warn "No se encontro libclang_rt.builtins para aarch64; libgmsh podria quedar con __muldc3 sin resolver."
+  RT_LDFLAGS=""
+fi
+
+export EXE_LDFLAGS="-pie $BASE_LDFLAGS $RT_LDFLAGS"
+export SHARED_LDFLAGS="$BASE_LDFLAGS $RT_LDFLAGS"
 export PKG_CONFIG_PATH="$FAKE_USR/lib/pkgconfig:$TMX_PREFIX/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
 export LD_LIBRARY_PATH="$FAKE_USR/lib:$TMX_PREFIX/lib:${LD_LIBRARY_PATH:-}"
 
@@ -197,6 +214,12 @@ need_file "$FAKE_USR/include/gmsh.h"
 [ -x "$FAKE_USR/bin/gmsh" ] || die "No se genero $FAKE_USR/bin/gmsh."
 check_elf_16k "$FAKE_USR/lib/libgmsh.so"
 check_elf_16k "$FAKE_USR/bin/gmsh"
+
+# Verifica que no queden simbolos de compiler-rt sin resolver en libgmsh.
+if nm -D --undefined-only "$FAKE_USR/lib/libgmsh.so" \
+    | grep -qE '__muldc3|__mulsc3'; then
+  die "libgmsh.so dejo __muldc3/__mulsc3 sin resolver. Revisa RT_BUILTINS."
+fi
 
 log "Dependencias directas de libgmsh.so"
 readelf -d "$FAKE_USR/lib/libgmsh.so" | grep NEEDED || true

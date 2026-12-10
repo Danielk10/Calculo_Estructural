@@ -338,6 +338,24 @@ public class GmshRunner {
         File usrLib = filesDir != null ? new File(filesDir, "usr/lib") : null;
         File usrBin = filesDir != null ? new File(filesDir, "usr/bin") : null;
 
+        // libgmsh referencia __muldc3/__mulsc3 y bionic no las exporta; el shim
+        // las aporta. libfdsan_bypass evita abortos en DRAWEXE (Android 11+).
+        if (nativeLibDir != null) {
+            StringBuilder preload = new StringBuilder();
+            File fdsanBypass = new File(nativeLibDir, "libfdsan_bypass.so");
+            if (fdsanBypass.exists()) {
+                preload.append(fdsanBypass.getAbsolutePath());
+            }
+            File complexShim = new File(nativeLibDir, "libgmsh_complex_shim.so");
+            if (complexShim.exists()) {
+                if (preload.length() > 0) preload.append(' ');
+                preload.append(complexShim.getAbsolutePath());
+            }
+            if (preload.length() > 0) {
+                env.put("LD_PRELOAD", preload.toString());
+            }
+        }
+
         String currentLdPath = env.get("LD_LIBRARY_PATH");
         if (currentLdPath == null) currentLdPath = "";
 

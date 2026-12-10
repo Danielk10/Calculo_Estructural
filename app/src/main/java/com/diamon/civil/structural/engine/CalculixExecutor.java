@@ -209,11 +209,21 @@ public class CalculixExecutor {
             // Force headless mode by ensuring DISPLAY is absent
             env.remove("DISPLAY");
 
-            // Disable fdsan via LD_PRELOAD to prevent aborts in DRAWEXE on Android 11+
+            // LD_PRELOAD: desactiva fdsan (evita abortos de DRAWEXE en Android 11+)
+            // y aporta __muldc3/__mulsc3, que libgmsh exige y bionic no exporta.
             if (nativeLibDir != null) {
-                File preloadFile = new File(nativeLibDir, "libfdsan_bypass.so");
-                if (preloadFile.exists()) {
-                    env.put("LD_PRELOAD", preloadFile.getAbsolutePath());
+                StringBuilder preload = new StringBuilder();
+                File fdsanBypass = new File(nativeLibDir, "libfdsan_bypass.so");
+                if (fdsanBypass.exists()) {
+                    preload.append(fdsanBypass.getAbsolutePath());
+                }
+                File complexShim = new File(nativeLibDir, "libgmsh_complex_shim.so");
+                if (complexShim.exists()) {
+                    if (preload.length() > 0) preload.append(' ');
+                    preload.append(complexShim.getAbsolutePath());
+                }
+                if (preload.length() > 0) {
+                    env.put("LD_PRELOAD", preload.toString());
                 }
             }
 

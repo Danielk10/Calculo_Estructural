@@ -80,6 +80,13 @@ public class SimulationTestManager {
             String usrBin = (parentDir != null ? parentDir.getAbsolutePath() + "/usr/bin:" : "") + workDir.getAbsolutePath() + "/usr/bin:";
             env.put("LD_LIBRARY_PATH", usrLib + (nativeLibDir != null ? nativeLibDir.getAbsolutePath() : ""));
             env.put("PATH", usrBin + System.getenv("PATH"));
+            // libgmsh necesita __muldc3/__mulsc3, que aporta este shim.
+            if (nativeLibDir != null) {
+                File complexShim = new File(nativeLibDir, "libgmsh_complex_shim.so");
+                if (complexShim.exists()) {
+                    env.put("LD_PRELOAD", complexShim.getAbsolutePath());
+                }
+            }
             String numCores = String.valueOf(Runtime.getRuntime().availableProcessors());
             env.put("OMP_NUM_THREADS", numCores);
             env.put("OPENBLAS_NUM_THREADS", numCores);
