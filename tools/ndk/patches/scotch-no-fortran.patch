@@ -1,0 +1,14 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -42,8 +42,9 @@
+ ############################################################
+ 
+ cmake_minimum_required(VERSION 3.10)
+-project(SCOTCH)
+-enable_language(C Fortran)
++project(SCOTCH LANGUAGES C)
++# En Android las interfaces Fortran de SCOTCH son C (library_*_f.c); no se
++# habilita el compilador Fortran para evitar enlaces de prueba del anfitrión.
+ 
+ # Add module directory
+ list(APPEND CMAKE_MODULE_PATH ${CMAKE_SOURCE_DIR}/cmake/Modules)

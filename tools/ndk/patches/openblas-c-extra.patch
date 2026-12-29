@@ -1,0 +1,20 @@
+--- a/cmake/lapack.cmake
++++ b/cmake/lapack.cmake
+@@ -694,7 +694,7 @@
+    cptcon.c cpteqr.c cptrfs.c cptsv.c  cptsvx.c cpttrf.c cpttrs.c cptts2.c
+    crot.c crscl.c  cspcon.c csprfs.c cspsv.c
+    cspsvx.c csptrf.c csptri.c csptrs.c csrscl.c cstedc.c
+-   cstegr.c cstein.c csteqr.c csycon.c
++   cstegr.c cstein.c csteqr.c csycon.c cspr.c csymv.c csyr.c
+    csyrfs.c csysv.c  csysvx.c csytf2.c csytrf.c csytri.c
+    csytri2.c csytri2x.c csyswapr.c
+    csytrs.c csytrs2.c
+@@ -886,7 +886,7 @@
+    zptcon.c zpteqr.c zptrfs.c zptsv.c  zptsvx.c zpttrf.c zpttrs.c zptts2.c
+    zrot.c zrscl.c  zspcon.c zsprfs.c zspsv.c
+    zspsvx.c zsptrf.c zsptri.c zsptrs.c zdrscl.c zstedc.c
+-   zstegr.c zstein.c zsteqr.c zsycon.c
++   zstegr.c zstein.c zsteqr.c zsycon.c zspr.c zsymv.c zsyr.c
+    zsyrfs.c zsysv.c  zsysvx.c zsytf2.c zsytrf.c zsytri.c
+    zsytri2.c zsytri2x.c zsyswapr.c
+    zsytrs.c zsytrs2.c

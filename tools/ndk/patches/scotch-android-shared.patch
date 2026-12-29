@@ -1,0 +1,13 @@
+--- a/src/libscotch/CMakeLists.txt
++++ b/src/libscotch/CMakeLists.txt
+@@ -521,6 +521,10 @@ target_include_directories(scotch PUBLIC
+         $<BUILD_INTERFACE:${GENERATED_INCLUDE_DIR}>
+         $<INSTALL_INTERFACE:include> )
+ 
++if(ANDROID)
++  target_link_libraries(scotch PUBLIC scotcherr)
++endif()
++
+ if(APPLE)
+   set_target_properties(scotch PROPERTIES LINK_FLAGS "-undefined dynamic_lookup")
+ endif(APPLE)

@@ -1,0 +1,13 @@
+--- a/libgomp/oacc-init.c
++++ b/libgomp/oacc-init.c
+@@ -874,5 +874,10 @@
+ int __attribute__ ((__optimize__ ("O2")))
+ acc_on_device (acc_device_t dev)
+ {
++#ifdef __ANDROID__
++  /* CPU-only build: no OpenACC offload target or GCC-specific builtin. */
++  return dev == acc_device_host || dev == acc_device_none;
++#else
+   return __builtin_acc_on_device (dev);
++#endif
+ }

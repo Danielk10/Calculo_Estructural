@@ -1,0 +1,31 @@
+--- a/src/libscotch/CMakeLists.txt
++++ b/src/libscotch/CMakeLists.txt
+@@ -51,6 +51,10 @@
+ 
+ add_executable(dummysizes dummysizes.c)
+ set_target_properties(dummysizes PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
++if(SCOTCH_DUMMYSIZES_EMULATOR)
++  target_link_options(dummysizes PRIVATE -static)
++  set(SCOTCH_DUMMY_LAUNCHER "${SCOTCH_DUMMYSIZES_EMULATOR}")
++endif()
+ if(BUILD_PTSCOTCH)
+   find_package(MPI COMPONENTS C)
+   if(NOT MPI_C_FOUND)
+@@ -71,7 +75,7 @@
+ # Generate scotch.h
+ add_custom_command(OUTPUT ${GENERATED_INCLUDE_DIR}/scotch.h
+   COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/library.h ${CMAKE_CURRENT_BINARY_DIR}
+-  COMMAND $<TARGET_FILE:dummysizes> ${CMAKE_CURRENT_BINARY_DIR}/library.h ${GENERATED_INCLUDE_DIR}/scotch.h DEPENDS dummysizes
++  COMMAND ${SCOTCH_DUMMY_LAUNCHER} $<TARGET_FILE:dummysizes> ${CMAKE_CURRENT_BINARY_DIR}/library.h ${GENERATED_INCLUDE_DIR}/scotch.h DEPENDS dummysizes
+   DEPENDS library.h
+   COMMENT "Generate scotch.h")
+ add_custom_target(scotch_h
+@@ -80,7 +84,7 @@
+ # Generate scotchf.h
+ add_custom_command(OUTPUT ${GENERATED_INCLUDE_DIR}/scotchf.h
+   COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/library_f.h ${CMAKE_CURRENT_BINARY_DIR}
+-  COMMAND $<TARGET_FILE:dummysizes> ${CMAKE_CURRENT_BINARY_DIR}/library_f.h ${GENERATED_INCLUDE_DIR}/scotchf.h DEPENDS dummysizes
++  COMMAND ${SCOTCH_DUMMY_LAUNCHER} $<TARGET_FILE:dummysizes> ${CMAKE_CURRENT_BINARY_DIR}/library_f.h ${GENERATED_INCLUDE_DIR}/scotchf.h DEPENDS dummysizes
+   DEPENDS library.h
+   COMMENT "Generate scotchf.h")
+ add_custom_target(scotchf_h

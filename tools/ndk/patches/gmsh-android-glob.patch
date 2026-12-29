@@ -1,0 +1,32 @@
+--- a/contrib/hxt/Combine/src/algorithms.cpp
++++ b/contrib/hxt/Combine/src/algorithms.cpp
+@@ -15,6 +15,8 @@
+ // Used to enumerate files in a directory.
+ #if defined WIN32
+ #include <io.h> 
++#elif defined(__ANDROID__)
++#include <dirent.h>
+ #else
+ #include <glob.h>
+ #endif
+@@ -38,6 +40,20 @@
+     }
+     _findclose(currentFile);
+   }
++#elif defined(__ANDROID__)
++  DIR* dir = opendir(directory.empty() ? "." : directory.c_str());
++  if (dir != NULL) {
++    std::string suffix = "." + extension;
++    struct dirent* ent;
++    while ((ent = readdir(dir)) != NULL) {
++      std::string name(ent->d_name);
++      if (name.size() >= suffix.size() &&
++          name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0) {
++        filenames.push_back(directory + name);
++      }
++    }
++    closedir(dir);
++  }
+ #else
+   glob_t pglob;
+   if (glob(filespecs.c_str(), 0, NULL, &pglob) == 0) {

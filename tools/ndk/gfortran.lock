@@ -1,0 +1,5 @@
+gfortran-16-aarch64-linux-gnu 856c49791396578a5ee7ad80679d6cfcba9fcb8e3b051fc1d6759f6f1e05abef pool/main/g/gcc-16-cross/gfortran-16-aarch64-linux-gnu_16.2.0-9cross1_amd64.deb
+gfortran-16-x86-64-linux-gnu be289fa0c62fb45527380d07a3c53537e540874a53fdc38677e4c7b6a744841d pool/main/g/gcc-16/gfortran-16-x86-64-linux-gnu_16.2.0-9_amd64.deb
+gfortran-16-i686-linux-gnu cf7e55ad3b6745bce7afba67b780f90a7becb6e6a520ba2f8f688f20e2bb6cb1 pool/main/g/gcc-16-cross/gfortran-16-i686-linux-gnu_16.2.0-9cross1_amd64.deb
+gfortran-16-riscv64-linux-gnu 26295ce6af115ad62798098571389375aee45cfa614b68bb9dae08373ed2543a pool/main/g/gcc-16-cross/gfortran-16-riscv64-linux-gnu_16.2.0-9cross1_amd64.deb
+gfortran-16-arm-linux-gnueabi 50a565278f4ce999e1a0758d19b9c105d80c8a2b00ea4319628b18e1e6ece74a pool/main/g/gcc-16-cross-ports/gfortran-16-arm-linux-gnueabi_16.2.0-9cross1_amd64.deb

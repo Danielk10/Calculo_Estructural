@@ -1,0 +1,217 @@
+diff -ruN a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt	2026-11-21 22:23:39.000000000 +0000
++++ b/CMakeLists.txt	2026-12-29 17:20:36.931898135 +0000
+@@ -427,8 +427,7 @@
+ endforeach()
+ 
+ if (ANDROID AND BUILD_MODULE_Draw)
+-  message (STATUS "Info. Draw module is turned off due to it is not supported on Android")
+-  set (BUILD_MODULE_Draw OFF CACHE BOOL "${BUILD_MODULE_Draw_DESCR}" FORCE)
++  message (STATUS "Info. Draw module is enabled headless on Android (Tcl only, USE_TK=OFF)")
+ endif()
+ if ("${CMAKE_SYSTEM_NAME}" STREQUAL "WindowsStore" AND BUILD_MODULE_Draw)
+   message (STATUS "Info. Draw module is turned off due to it is not supported on UWP")
+diff -ruN a/src/Draw/TKDraw/Draw/Draw_Interpretor.cxx b/src/Draw/TKDraw/Draw/Draw_Interpretor.cxx
+--- a/src/Draw/TKDraw/Draw/Draw_Interpretor.cxx	2026-11-21 22:23:39.000000000 +0000
++++ b/src/Draw/TKDraw/Draw/Draw_Interpretor.cxx	2026-12-29 17:20:36.957573449 +0000
+@@ -27,6 +27,8 @@
+ #include <TCollection_AsciiString.hxx>
+ #include <TCollection_ExtendedString.hxx>
+ 
++#include <cstdio>
++#include <cstdlib>
+ #include <cstring>
+ #include <tcl.h>
+ #include <fcntl.h>
+@@ -504,7 +506,7 @@
+   if (myFDLog >= 0)
+   {
+     close(myFDLog);
+-    myFDLog = 0;
++    myFDLog = -1;
+   }
+ 
+   // MKV 01.02.05
+@@ -562,10 +564,14 @@
+     tmpnam(tmpfile);
+     myFDLog = open(tmpfile, O_RDWR | O_CREAT | O_EXCL | O_TEMPORARY, S_IREAD | S_IWRITE);
+ #else
+-    // according to Linux Filesystem Hierarchy Standard, 3.17,
+-    // /tmp/ is the right directory for temporary files
+-    char tmpfile[256] = "/tmp/occt_draw_XXXXXX";
+-    myFDLog           = mkstemp(tmpfile);
++    const char* aTmpDir = getenv("TMPDIR");
++    if (aTmpDir == nullptr || aTmpDir[0] == '\0')
++    {
++      aTmpDir = "/tmp";
++    }
++    char tmpfile[1024];
++    snprintf(tmpfile, sizeof(tmpfile), "%s/occt_draw_XXXXXX", aTmpDir);
++    myFDLog = mkstemp(tmpfile);
+     if (myFDLog >= 0)
+     {
+       //      printf ("Tmp file: %s\n", tmpfile);
+diff -ruN a/src/FoundationClasses/TKernel/NCollection/NCollection_IncAllocator.cxx b/src/FoundationClasses/TKernel/NCollection/NCollection_IncAllocator.cxx
+--- a/src/FoundationClasses/TKernel/NCollection/NCollection_IncAllocator.cxx	2026-11-21 22:23:39.000000000 +0000
++++ b/src/FoundationClasses/TKernel/NCollection/NCollection_IncAllocator.cxx	2026-12-29 17:20:36.944898253 +0000
+@@ -16,6 +16,7 @@
+ #include <Standard_OutOfMemory.hxx>
+ 
+ #include <cmath>
++#include <cstddef>
+ 
+ IMPLEMENT_STANDARD_RTTIEXT(NCollection_IncAllocator, NCollection_BaseAllocator)
+ 
+@@ -28,6 +29,14 @@
+   static constexpr unsigned THE_LARGE_BOUND_BLOCK_SIZE = NCollection_IncAllocator::THE_DEFAULT_BLOCK_SIZE * 1024; // 12 MB
+ // clang-format on
+ 
++  static constexpr size_t THE_ALLOC_ALIGNMENT = alignof(std::max_align_t);
++
++  inline size_t alignAllocSize(const size_t theSize)
++  {
++    return theSize == 0 ? THE_ALLOC_ALIGNMENT
++                        : ((theSize + (THE_ALLOC_ALIGNMENT - 1)) & ~(THE_ALLOC_ALIGNMENT - 1));
++  }
++
+ //=================================================================================================
+ 
+ NCollection_IncAllocator::IBlockSizeLevel computeLevel(const unsigned int theSize)
+@@ -91,6 +100,7 @@
+ 
+ void* NCollection_IncAllocator::AllocateOptimal(const size_t theSize)
+ {
++  const size_t anAlignedSize = alignAllocSize(theSize);
+   if (myMutex)
+   {
+     // Fast path: shared lock allows multiple threads to bump-allocate
+@@ -101,15 +111,15 @@
+       if (aBlock)
+       {
+         size_t anAvail = aBlock->AvailableSize.load(std::memory_order_relaxed);
+-        while (anAvail >= theSize)
++        while (anAvail >= anAlignedSize)
+         {
+           if (aBlock->AvailableSize.compare_exchange_weak(anAvail,
+-                                                          anAvail - theSize,
++                                                          anAvail - anAlignedSize,
+                                                           std::memory_order_acquire,
+                                                           std::memory_order_relaxed))
+           {
+             // Won the CAS - claim our disjoint portion of the block.
+-            char* aRes = aBlock->CurPointer.fetch_add(theSize, std::memory_order_relaxed);
++            char* aRes = aBlock->CurPointer.fetch_add(anAlignedSize, std::memory_order_relaxed);
+             return aRes;
+           }
+           // CAS failed (another thread allocated), anAvail updated - retry.
+@@ -119,21 +129,22 @@
+ 
+     // Slow path: exclusive lock for new block allocation and list reordering.
+     std::lock_guard<std::shared_mutex> aExclLock(*myMutex);
+-    return allocateSlow(theSize);
++    return allocateSlow(anAlignedSize);
+   }
+ 
+   // Non-thread-safe path: no synchronization overhead at all.
+-  return allocateSlow(theSize);
++  return allocateSlow(anAlignedSize);
+ }
+ 
+ //=================================================================================================
+ 
+ void* NCollection_IncAllocator::allocateSlow(const size_t theSize)
+ {
+-  IBlock* aBlock = nullptr;
++  const size_t anAlignedSize = alignAllocSize(theSize);
++  IBlock*      aBlock        = nullptr;
+   // Use existing head block if it has enough space.
+   if (myAllocationHeap
+-      && myAllocationHeap->AvailableSize.load(std::memory_order_relaxed) >= theSize)
++      && myAllocationHeap->AvailableSize.load(std::memory_order_relaxed) >= anAlignedSize)
+   {
+     aBlock = myAllocationHeap;
+   }
+@@ -143,9 +154,9 @@
+     {
+       increaseBlockSize();
+     }
+-    if (myBlockSize < theSize)
++    if (myBlockSize < anAlignedSize)
+     {
+-      myBlockSize = static_cast<unsigned>(theSize);
++      myBlockSize = static_cast<unsigned>(anAlignedSize);
+     }
+     void* aBufferBlock       = Standard::AllocateOptimal(myBlockSize + sizeof(IBlock));
+     aBlock                   = new (aBufferBlock) IBlock(aBufferBlock, myBlockSize);
+@@ -157,9 +168,9 @@
+   // Bump allocate within the selected block.
+   const size_t anAvail = aBlock->AvailableSize.load(std::memory_order_relaxed);
+   void*        aRes    = aBlock->CurPointer.load(std::memory_order_relaxed);
+-  aBlock->CurPointer.store(static_cast<char*>(aRes) + theSize, std::memory_order_relaxed);
+-  aBlock->AvailableSize.store(anAvail - theSize, std::memory_order_relaxed);
+-  if (anAvail - theSize < 16)
++  aBlock->CurPointer.store(static_cast<char*>(aRes) + anAlignedSize, std::memory_order_relaxed);
++  aBlock->AvailableSize.store(anAvail - anAlignedSize, std::memory_order_relaxed);
++  if (anAvail - anAlignedSize < 16)
+   {
+     myAllocationHeap  = aBlock->NextBlock;
+     aBlock->NextBlock = myUsedHeap;
+diff -ruN a/src/FoundationClasses/TKernel/OSD/OSD_File.cxx b/src/FoundationClasses/TKernel/OSD/OSD_File.cxx
+--- a/src/FoundationClasses/TKernel/OSD/OSD_File.cxx	2026-11-21 22:23:39.000000000 +0000
++++ b/src/FoundationClasses/TKernel/OSD/OSD_File.cxx	2026-12-29 17:20:36.948135560 +0000
+@@ -763,12 +763,21 @@
+   close(dummy);                                    // close dummy file
+   unlink("dummy");                                 // removes dummy file
+   #else
+-  char aTmpName[] = "/tmp/CSFXXXXXX";
+-  myFileChannel   = mkstemp(aTmpName);
++  const char* aTmpDir = getenv("TMPDIR");
++  if (aTmpDir == nullptr || aTmpDir[0] == '\0')
++  {
++    aTmpDir = "/tmp";
++  }
++  char aTmpName[1024];
++  snprintf(aTmpName, sizeof(aTmpName), "%s/CSFXXXXXX", aTmpDir);
++  myFileChannel = mkstemp(aTmpName);
+   const TCollection_AsciiString aName(aTmpName);
+   const OSD_Path                aPath(aName);
+   SetPath(aPath);
+-  myFILE = fdopen(myFileChannel, "w+");
++  if (myFileChannel >= 0)
++  {
++    myFILE = fdopen(myFileChannel, "w+");
++  }
+   #endif
+   myMode = OSD_ReadWrite;
+ 
+@@ -1259,16 +1268,23 @@
+   CloseHandle(myFileHandle);
+   myFileHandle = INVALID_HANDLE_VALUE;
+ #else
+-  // note: it probably should be single call to fclose()...
+-  if (close(myFileChannel) == -1)
++  // Avoid closing myFileChannel directly when owned by FILE* (Android Bionic fdsan aborts on close()).
++  if (myFILE != nullptr)
+   {
+-    myError.SetValue(errno, Iam, "Close");
++    if (fclose((FILE*)myFILE) == EOF)
++    {
++      myError.SetValue(errno, Iam, "Close");
++    }
++    myFILE        = nullptr;
++    myFileChannel = -1;
+   }
+-  myFileChannel = -1;
+-  if (myFILE != nullptr)
++  else
+   {
+-    (void)fclose((FILE*)myFILE);
+-    myFILE = nullptr;
++    if (close(myFileChannel) == -1)
++    {
++      myError.SetValue(errno, Iam, "Close");
++    }
++    myFileChannel = -1;
+   }
+ #endif
+   myIO = 0;
