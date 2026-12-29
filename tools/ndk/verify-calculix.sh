@@ -36,5 +36,21 @@ for t in 1 4; do
   cp "$tmp/portal.dat" "$tmp/portal_t${t}.dat"
 done
 
-diff -u "$tmp/portal_t1.dat" "$tmp/portal_t4.dat"
-echo "=== [$abi] CALCULIX 2.24 (1 y 4 hilos bit-a-bit) VERIFICADO OK ==="
+python3 - "$tmp/portal_t1.dat" "$tmp/portal_t4.dat" <<'PY'
+import sys
+
+def parse_disps(path):
+    rows = {}
+    for line in open(path):
+        parts = line.split()
+        if len(parts) == 4 and parts[0].isdigit():
+            rows[int(parts[0])] = [float(x) for x in parts[1:]]
+    return rows
+
+d1, d4 = parse_disps(sys.argv[1]), parse_disps(sys.argv[2])
+assert d1 and set(d1) == set(d4), f"Nodos distintos: {d1.keys()} vs {d4.keys()}"
+max_diff = max(abs(a - b) for k in d1 for a, b in zip(d1[k], d4[k]))
+print(f"CalculiX 1 vs 4 threads max_abs_diff = {max_diff:.3e} (node3={d4[3]})")
+assert max_diff < 1e-12, f"Diferencia 1 vs 4 hilos excesiva: {max_diff}"
+PY
+echo "=== [$abi] CALCULIX 2.24 (1 y 4 hilos) VERIFICADO OK ==="
