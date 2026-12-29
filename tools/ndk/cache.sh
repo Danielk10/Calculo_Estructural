@@ -151,8 +151,10 @@ case "$cmd" in
         find "$abi" \( \
           -name 'ccx*' -o -name '*spooles*' -o -name '*arpack*' \
           -o -name '*draco*' -o -name '*rapidjson*' -o -name '*tbb*' \
+          -o -name '*freetype*' -o -name '*freeimage*' -o -name 'FreeImage.h' \
           -o -name '*vtk*' -o -name '*VTK*' -o -name '*aec*' -o -name '*sz*' \
-          -o -path "$abi/include/draco*" -o -path "$abi/include/rapidjson*" \
+          -o -path "$abi/include/spooles*" -o -path "$abi/include/draco*" \
+          -o -path "$abi/include/rapidjson*" -o -path "$abi/include/freetype2*" \
           -o -path "$abi/include/tbb*" -o -path "$abi/include/oneapi*" \
           -o -path "$abi/include/vtk*" -o -path "$abi/lib/cmake/vtk*" \
         \) ! -path '*/__pycache__*' ! -name '*[Oo]pen[Ss]ees*' -print | sort -u
