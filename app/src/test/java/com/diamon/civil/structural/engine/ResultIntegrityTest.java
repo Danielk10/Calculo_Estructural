@@ -66,4 +66,60 @@ public class ResultIntegrityTest {
             Files.deleteIfExists(dat);
         }
     }
+
+    @Test public void distributedAndPointLoadsHaveCorrectJumpsAndEndActions() {
+        StructuralModel model = new StructuralModel();
+        model.nodes.add(new StructuralModel.Node(1,0,0,0,StructuralModel.SupportType.FIXED));
+        model.nodes.add(new StructuralModel.Node(2,2,0,0));
+        StructuralModel.Element e = new StructuralModel.Element(1,1,2,"Rect 100x100","Steel");
+        model.elements.add(e);
+        e.distLoads.add(new StructuralModel.ElementDistLoad(1,0.25,0.75,-1000,-3000));
+        model.elementPointLoads.add(new StructuralModel.ElementPointLoad(1,0.4,-500,0,200));
+        FrameAnalysisEngine.AnalysisOutput a = FrameAnalysisEngine.analyze(model);
+        assertTrue(a.forcesBalanced());
+        assertEquals(-2500, a.sumAppliedFy, 1e-8);
+        assertEquals(2366.66666667, a.reactions.get(1)[5], 1e-6);
+        java.util.List<MemberActions.Cut> cuts = MemberActions.stations(model,e,a.parseResult.forces.get(0),2);
+        MemberActions.Cut left = cuts.get(2), right = cuts.get(3), end = cuts.get(cuts.size()-1);
+        assertEquals(0.8, left.x, 1e-12);
+        assertEquals(2110, left.v, 1e-6);
+        assertEquals(-500, right.v - left.v, 1e-6);
+        assertEquals(200, right.m - left.m, 1e-6);
+        assertEquals(0, end.v, 1e-6);
+        assertEquals(0, end.m, 1e-6);
+    }
+
+    @Test public void interiorMomentExtremumAndUnbalancedForces() {
+        StructuralModel model = new StructuralModel();
+        StructuralModel.Element e = new StructuralModel.Element(1,1,2,"Rect 100x100","Steel");
+        StructuralBeamDatParser.SectionForces sf = new StructuralBeamDatParser.SectionForces();
+        sf.V2 = 3000;
+        e.distLoads.add(new StructuralModel.ElementDistLoad(1,0,1,-1000,-1000));
+        java.util.List<MemberActions.Cut> cuts = MemberActions.stations(model,e,sf,10);
+        assertEquals(3, cuts.get(1).x, 1e-12);
+        assertEquals(-4500, cuts.get(1).m, 1e-12);
+        assertFalse(FrameAnalysisEngine.AnalysisOutput.balanced(1000,-999.95));
+        assertFalse(FrameAnalysisEngine.AnalysisOutput.balanced(Double.NaN,0));
+        assertTrue(FrameAnalysisEngine.AnalysisOutput.balanced(1000,-1000.000001));
+    }
+
+    @Test public void missingSupportsAndMechanismsDoNotBecomeFixedBeams() {
+        StructuralModel model = new StructuralModel();
+        model.nodes.add(new StructuralModel.Node(1,0,0,0));
+        model.nodes.add(new StructuralModel.Node(2,2,0,0));
+        model.elements.add(new StructuralModel.Element(1,1,2,"Rect 100x100","Steel"));
+        model.loads.add(new StructuralModel.Load(2,0,-1000,0));
+        assertNotNull(FrameAnalysisEngine.analyze(model).parseResult.error);
+        model.nodes.get(0).supportType = StructuralModel.SupportType.PINNED;
+        assertNotNull(FrameAnalysisEngine.analyze(model).parseResult.error);
+        model.nodes.get(0).supportType = StructuralModel.SupportType.FIXED;
+        model.nodes.get(1).z = 1;
+        assertFalse(FrameAnalysisEngine.supportsIndependentCheck(model));
+    }
+
+    @Test public void equivalentBeamPreservesBothSectionProperties() {
+        double[] rect = BeamSection.rectangleMetres(7810,56960000);
+        assertEquals(0.00781, rect[0] * rect[1], 1e-12);
+        assertEquals(5696e-8, rect[0] * Math.pow(rect[1],3) / 12, 1e-12);
+    }
 }

@@ -93,6 +93,7 @@ Transfinite Volume "*";
     dims = json.loads(subprocess.check_output(["java", "-cp", tmp, "Box", str(heb["A"]),
                                                str(heb["Iz"])], cwd=work, text=True))
     for case, load, dof, expected, tolerance in [
+        ("unloaded", {}, 2, 0, 0),
         ("heb_axial", {"fx": 10000}, 1, 10000*2/(200e9*0.00781), 1e-5),
         ("heb_moment", {"mz": 1000}, 2, 1000*2**2/(2*200e9*5696e-8), 1e-5),
         ("axial", {"fx": 10000}, 1, 10000*2/(200e9*0.01), 1e-5),
@@ -105,6 +106,23 @@ Transfinite Volume "*";
         android("ccx", "-i", case)
         tip, = (r for r in values(work / f"{case}.dat", "displacements (vx,vy,vz)") if r[0] == 21)
         check(f"B31 {case} m", tip[dof], expected, tolerance)
+
+
+    # Plane stress patch with two equal edge forces and zero Poisson contraction.
+    panel = dict(
+        nodes=[dict(id=i+1, x=x, y=y, z=0) for i, (x, y) in enumerate([(0,0),(2,0),(2,.1),(0,.1)])],
+        elements=[dict(id=1, type="CPS4", elset="wall", nodes=[1,2,3,4])],
+        materials=[dict(name="steel", youngModulus=200e9, poissonRatio=0, density=7850)],
+        sections=[dict(elset="wall", type="PLANE_STRESS", material="steel", params=[0.1])],
+        constraints=[dict(nodeId=i, dofs=[1,2], value=0) for i in (1,4)],
+        loads=[dict(nodeId=i, fx=5000, fy=0, fz=0) for i in (2,3)])
+    deck = subprocess.check_output([tmp / "export"], input=json.dumps(panel), text=True)
+    (work / "wall.inp").write_text(deck)
+    android("ccx", "-i", "wall")
+    wall = values(work / "wall.dat", "displacements (vx,vy,vz)")
+    for i in (2, 3):
+        node, = (r for r in wall if r[0] == i)
+        check(f"CPS4 node {i} axial m", node[1], 10000*2/(200e9*0.01))
 
 
 def main():

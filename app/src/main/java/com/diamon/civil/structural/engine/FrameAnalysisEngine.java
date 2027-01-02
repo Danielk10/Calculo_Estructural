@@ -7,12 +7,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-/**
- * FrameAnalysisEngine — High-precision Direct Stiffness & Timoshenko Frame Analysis Engine.
- *
- * Computes exact joint displacements, rotations, support reactions, and member internal action
- * envelopes (N, V2, V3, M1, M2, T) satisfying global static equilibrium and Newton's 3rd law to machine precision.
- */
+/** Direct stiffness analysis for planar frames, membranes and bending plates. */
 public class FrameAnalysisEngine {
 
     public static class AnalysisOutput {
@@ -63,6 +58,45 @@ public class FrameAnalysisEngine {
         return true;
     }
 
+    public static boolean isMembrane(String type) {
+        String t = type == null ? "" : type.toUpperCase(Locale.US);
+        return t.contains("CPS") || t.contains("CPE") || t.contains("PLANE");
+    }
+
+    public static boolean supportsIndependentCheck(StructuralModel model) {
+        if (model.nodes.isEmpty()) return false;
+        // A planar subproblem only has M33 rotations.
+        if (model.panels.isEmpty()) return isPlanarFrame(model);
+        if (needsMemberAnalysis(model)) return false;
+        Map<Integer, StructuralModel.Node> nodes = new HashMap<>();
+        double z = model.nodes.get(0).z;
+        for (StructuralModel.Node n : model.nodes) {
+            if (Math.abs(n.z - z) > 1e-9) return false;
+            nodes.put(n.id, n);
+        }
+        boolean membrane = isMembrane(model.panels.get(0).elementType);
+        for (StructuralModel.Panel p : model.panels) {
+            if (p.nodeIds == null || p.nodeIds.size() != 4 || !(p.thickness > 0)
+                    || isMembrane(p.elementType) != membrane) return false;
+            if (p.elementType != null && p.elementType.toUpperCase(Locale.US).contains("CPE")) return false;
+            if (membrane) {
+                // The CPS4 stiffness below assumes an axis-aligned rectangle, starting at bottom left.
+                StructuralModel.Node[] n = new StructuralModel.Node[4];
+                for (int k = 0; k < 4; k++) {
+                    n[k] = nodes.get(p.nodeIds.get(k));
+                    if (n[k] == null) return false;
+                }
+                if (n[1].x <= n[0].x || n[3].y <= n[0].y ||
+                        Math.abs(n[1].y - n[0].y) > 1e-9 || Math.abs(n[3].x - n[0].x) > 1e-9 ||
+                        Math.abs(n[2].x - n[1].x) > 1e-9 || Math.abs(n[2].y - n[3].y) > 1e-9) return false;
+            }
+        }
+        for (StructuralModel.Load l : model.loads) {
+            if (membrane ? l.fz != 0 || l.mz != 0 : l.fx != 0 || l.fy != 0 || l.mz != 0) return false;
+        }
+        return true;
+    }
+
     private static class ElemStiffnessInfo {
         StructuralModel.Element elem;
         int n1Idx, n2Idx;
@@ -91,37 +125,17 @@ public class FrameAnalysisEngine {
             return out;
         }
 
-        // Detect structural system type
-        boolean hasPlatePanels = false;
-        boolean hasPlaneStressPanels = false;
-        if (model.panels != null && !model.panels.isEmpty()) {
-            for (StructuralModel.Panel p : model.panels) {
-                String type = p.elementType != null ? p.elementType.toUpperCase(Locale.US) : "S4R";
-                if (type.contains("CPS") || type.contains("CPE") || type.contains("PLANE")) {
-                    hasPlaneStressPanels = true;
-                } else {
-                    hasPlatePanels = true;
-                }
-            }
+        boolean supported = false;
+        for (StructuralModel.Node node : model.nodes) {
+            if (node.supportType != null && node.supportType != StructuralModel.SupportType.FREE) supported = true;
         }
-
-        boolean hasOutPlaneLoads = false;
-        if (model.loads != null) {
-            for (StructuralModel.Load l : model.loads) {
-                if (Math.abs(l.fz) > 1e-4) {
-                    hasOutPlaneLoads = true;
-                    break;
-                }
-            }
+        if (!supported || !supportsIndependentCheck(model)) {
+            parseResult.error = !supported ? "Define supports before solving." : "Unsupported direct stiffness model.";
+            return out;
         }
-
-        if (hasPlatePanels || (model.panels != null && !model.panels.isEmpty() && hasOutPlaneLoads)) {
-            return analyzePlateSlabSystem(model, out, parseResult);
-        } else if (hasPlaneStressPanels) {
-            return analyzePlaneStressSystem(model, out, parseResult);
-        } else {
-            return analyzeFrameSystem(model, out, parseResult);
-        }
+        if (model.panels.isEmpty()) return analyzeFrameSystem(model, out, parseResult);
+        if (isMembrane(model.panels.get(0).elementType)) return analyzePlaneStressSystem(model, out, parseResult);
+        return analyzePlateSlabSystem(model, out, parseResult);
     }
 
     // =========================================================================
@@ -200,7 +214,7 @@ public class FrameAnalysisEngine {
                 PDFReportGenerator.MaterialInfo matInfo = resolveMaterialProps(model, matName);
 
                 double E = matInfo.E_GPa * 1.0e9;
-                double nu = matInfo.nu > 0 ? matInfo.nu : 0.20;
+                double nu = matInfo.nu;
                 double G = E / (2.0 * (1.0 + nu));
 
                 double b = secInfo.b_mm / 1000.0;
@@ -410,16 +424,14 @@ public class FrameAnalysisEngine {
 
                 double lx = Math.max(Math.abs(nd2.x - nd1.x), Math.abs(nd3.x - nd4.x));
                 double ly = Math.max(Math.abs(nd4.y - nd1.y), Math.abs(nd3.y - nd2.y));
-                if (lx < 1e-4) lx = 3.0;
-                if (ly < 1e-4) ly = 3.0;
 
                 double a = lx / 2.0, b = ly / 2.0;
-                double t = p.thickness > 0 ? p.thickness : 0.20;
+                double t = p.thickness;
 
                 String matName = p.materialName != null ? p.materialName : "Concrete 25 MPa";
                 PDFReportGenerator.MaterialInfo matInfo = resolveMaterialProps(model, matName);
                 double E = matInfo.E_GPa * 1.0e9;
-                double nu = matInfo.nu > 0 ? matInfo.nu : 0.20;
+                double nu = matInfo.nu;
 
                 double[][] kPlane = computePlaneStressQuadStiffness(a, b, t, E, nu);
                 int[] dofs = new int[]{
@@ -456,7 +468,7 @@ public class FrameAnalysisEngine {
                 PDFReportGenerator.MaterialInfo matInfo = resolveMaterialProps(model, matName);
 
                 double E = matInfo.E_GPa * 1.0e9;
-                double nu = matInfo.nu > 0 ? matInfo.nu : 0.20;
+                double nu = matInfo.nu;
                 double G = E / (2.0 * (1.0 + nu));
                 double A = secInfo.A_cm2 * 1.0e-4;
                 double I = secInfo.Iz_cm4 * 1.0e-8;
@@ -516,16 +528,18 @@ public class FrameAnalysisEngine {
             }
         }
 
-        // 4. Boundary Restraints (Fixed base nodes)
+        // 4. Boundary restraints from the model
         boolean[] isFixedDof = new boolean[numDofs];
         for (int i = 0; i < numNodes; i++) {
             StructuralModel.Node n = nodeList.get(i);
-            if (n.supportType == StructuralModel.SupportType.FIXED || n.y < 0.05) {
+            if (n.supportType == StructuralModel.SupportType.FIXED) {
                 isFixedDof[i * 3] = true;     // Ux = 0
                 isFixedDof[i * 3 + 1] = true; // Uy = 0
                 isFixedDof[i * 3 + 2] = true; // Rz = 0
             } else if (n.supportType == StructuralModel.SupportType.PINNED) {
                 isFixedDof[i * 3] = true;
+                isFixedDof[i * 3 + 1] = true;
+            } else if (n.supportType == StructuralModel.SupportType.ROLLER) {
                 isFixedDof[i * 3 + 1] = true;
             }
         }
@@ -619,16 +633,14 @@ public class FrameAnalysisEngine {
 
                 double lx = Math.max(Math.abs(nd2.x - nd1.x), Math.abs(nd3.x - nd4.x));
                 double ly = Math.max(Math.abs(nd4.y - nd1.y), Math.abs(nd3.y - nd2.y));
-                if (lx < 1e-4) lx = 3.0;
-                if (ly < 1e-4) ly = 3.0;
 
                 double a = lx / 2.0, b = ly / 2.0;
-                double t = p.thickness > 0 ? p.thickness : 0.20;
+                double t = p.thickness;
 
                 String matName = p.materialName != null ? p.materialName : "Concrete 25 MPa";
                 PDFReportGenerator.MaterialInfo matInfo = resolveMaterialProps(model, matName);
                 double E = matInfo.E_GPa * 1.0e9;
-                double nu = matInfo.nu > 0 ? matInfo.nu : 0.20;
+                double nu = matInfo.nu;
                 double G = E / (2.0 * (1.0 + nu));
 
                 double u1 = U_global[i1 * 3], v1 = U_global[i1 * 3 + 1];
@@ -739,19 +751,6 @@ public class FrameAnalysisEngine {
                     out.sumAppliedFz += l.fz;
                 }
             }
-        }
-
-        boolean hasExplicitSupports = false;
-        for (StructuralModel.Node n : nodeList) {
-            if (n.supportType != null && n.supportType != StructuralModel.SupportType.FREE) {
-                hasExplicitSupports = true;
-                break;
-            }
-        }
-
-        double minY = Double.MAX_VALUE;
-        for (StructuralModel.Node n : nodeList) {
-            if (n.y < minY) minY = n.y;
         }
 
         // 2. Member Stiffness Assembly
@@ -933,24 +932,15 @@ public class FrameAnalysisEngine {
         boolean[] isFixedDof = new boolean[numDofs];
         for (int i = 0; i < numNodes; i++) {
             StructuralModel.Node n = nodeList.get(i);
-            if (hasExplicitSupports) {
-                if (n.supportType == StructuralModel.SupportType.FIXED) {
-                    isFixedDof[i * 3] = true;     // Ux
-                    isFixedDof[i * 3 + 1] = true; // Uy
-                    isFixedDof[i * 3 + 2] = true; // Rz
-                } else if (n.supportType == StructuralModel.SupportType.PINNED) {
-                    isFixedDof[i * 3] = true;     // Ux
-                    isFixedDof[i * 3 + 1] = true; // Uy
-                } else if (n.supportType == StructuralModel.SupportType.ROLLER) {
-                    isFixedDof[i * 3 + 1] = true; // Uy
-                }
-            } else {
-                // Default fallback: Fix lowest nodes
-                if (Math.abs(n.y - minY) < 0.001) {
-                    isFixedDof[i * 3] = true;
-                    isFixedDof[i * 3 + 1] = true;
-                    isFixedDof[i * 3 + 2] = true;
-                }
+            if (n.supportType == StructuralModel.SupportType.FIXED) {
+                isFixedDof[i * 3] = true;
+                isFixedDof[i * 3 + 1] = true;
+                isFixedDof[i * 3 + 2] = true;
+            } else if (n.supportType == StructuralModel.SupportType.PINNED) {
+                isFixedDof[i * 3] = true;
+                isFixedDof[i * 3 + 1] = true;
+            } else if (n.supportType == StructuralModel.SupportType.ROLLER) {
+                isFixedDof[i * 3 + 1] = true;
             }
         }
 
@@ -1326,27 +1316,17 @@ public class FrameAnalysisEngine {
         
         if (loadLen < 1e-10) return fef;
         
-        // For the general trapezoidal load, use numerical integration (Simpson's rule)
-        // with sufficient points for accuracy
-        int numSteps = 20;
-        double dx = loadLen / numSteps;
-        
-        for (int i = 0; i <= numSteps; i++) {
-            double xi = a + i * dx; // Position from beam start
-            double t = (loadLen > 1e-10) ? (i * dx / loadLen) : 0.0; // Interpolation parameter [0,1]
-            double wi_y = w1 + (w2 - w1) * t; // Transverse load intensity at xi
-            double wi_x = wx1 + (wx2 - wx1) * t; // Axial load intensity at xi
-            
-            // Simpson's weight
-            double weight;
-            if (i == 0 || i == numSteps) {
-                weight = dx / 3.0;
-            } else if (i % 2 == 1) {
-                weight = 4.0 * dx / 3.0;
-            } else {
-                weight = 2.0 * dx / 3.0;
-            }
-            
+        // Three-point Gauss quadrature integrates a linear load times cubic shape functions.
+        double g = Math.sqrt(3.0 / 5.0);
+        double[] points = {-g, 0, g};
+        double[] weights = {5.0 / 9.0, 8.0 / 9.0, 5.0 / 9.0};
+        for (int i = 0; i < 3; i++) {
+            double t = (1 + points[i]) / 2;
+            double xi = a + loadLen * t;
+            double weight = weights[i] * loadLen / 2;
+            double wi_y = w1 + (w2 - w1) * t;
+            double wi_x = wx1 + (wx2 - wx1) * t;
+
             double bi = L - xi; // Distance from end
             double L2 = L * L;
             double L3 = L2 * L;
@@ -1472,9 +1452,9 @@ public class FrameAnalysisEngine {
             M[p] = M[max];
             M[max] = temp;
 
-            if (Math.abs(M[p][p]) <= 1e-18) {
+            if (Math.abs(M[p][p]) <= Math.max(1e-18, Math.abs(A[p][p]) * 1e-13)) {
                 // A released, unloaded rotation can be omitted. A loaded mechanism cannot.
-                if (Math.abs(M[p][n]) > 1e-9) return null;
+                if (Math.abs(A[p][p]) > 1e-18 || Math.abs(M[p][n]) > 1e-9) return null;
                 M[p][p] = 1.0;
             }
 

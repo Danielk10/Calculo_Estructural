@@ -194,14 +194,19 @@ public class StructuralBeamDatParser {
                             results.add(sf);
                             dataStarted = true;
                         } catch (NumberFormatException e) {
-                            logW("Parsing error section block: " + line);
+                            r.error = "Invalid CalculiX section force at " + parts[0];
+                            return r;
                         }
                     }
                 } else if (inDispBlock) {
                     String[] parts = trimmed.split("\\s+");
                     // Displacement lines have exactly 4 fields: nodeId, ux, uy, uz
                     // Stress lines have 8 fields — reject those to prevent misinterpretation
-                    if (parts.length >= 4 && parts.length <= 5) {
+                    if (Character.isDigit(trimmed.charAt(0)) && parts.length != 4) {
+                        r.error = "Incomplete displacement at node " + parts[0];
+                        return r;
+                    }
+                    if (parts.length == 4) {
                         try {
                             NodeDisplacement nd = new NodeDisplacement();
                             nd.nodeId = Integer.parseInt(parts[0]);
@@ -264,6 +269,8 @@ public class StructuralBeamDatParser {
 
     /** Handles CalculiX scientific notation e.g. -1.23456E+03 */
     private double parseScientific(String s) {
-        return Double.parseDouble(s.replace("E", "e").replace("D", "e"));
+        double value = Double.parseDouble(s.replace('D', 'E').replace('d', 'e'));
+        if (!Double.isFinite(value)) throw new NumberFormatException("Non-finite result");
+        return value;
     }
 }

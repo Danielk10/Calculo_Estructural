@@ -53,7 +53,8 @@ public class StructuralFragment extends Fragment {
     private SectionLibrary sectionLibrary;
     private NativeAdHelper nativeAdHelper;
 
-    private StructuralBeamDatParser.ParseResult currentResult;
+    private volatile StructuralBeamDatParser.ParseResult currentResult;
+    private volatile long modelRevision;
     private float currentDispScale = 1000f;
     private final List<StructuralModel.CustomMaterial> customMaterialsList = new ArrayList<>();
 
@@ -220,6 +221,7 @@ public class StructuralFragment extends Fragment {
 
     public void loadModel(StructuralModel model) {
         if (model == null) return;
+        currentResult = null;
         currentModel = model;
         if (model.customMaterials != null && !model.customMaterials.isEmpty()) {
             customMaterialsList.clear();
@@ -477,6 +479,8 @@ public class StructuralFragment extends Fragment {
         });
 
         binding.gridEditorView.setOnModelChangeListener((nodeCount, elementCount) -> {
+            modelRevision++;
+            currentResult = null;
             if (binding != null && binding.tvGridStats != null && isAdded()) {
                 int panelCount = binding.gridEditorView.getPanels() != null ? binding.gridEditorView.getPanels().size() : 0;
                 if (panelCount > 0) {
@@ -555,6 +559,7 @@ public class StructuralFragment extends Fragment {
             spSupport.setSelection(0);
         }
 
+        double curFz = load == null ? 0.0 : load.fz;
         double curFx = (load != null) ? (load.fx / 1000.0) : 0.0;
         double curFy = (load != null) ? (load.fy / 1000.0) : 0.0;
         double curMz = (load != null) ? (load.mz / 1000.0) : 0.0;
@@ -565,17 +570,6 @@ public class StructuralFragment extends Fragment {
         new MaterialAlertDialogBuilder(requireContext())
                 .setView(dialogView)
                 .setPositiveButton(R.string.apply, (dialog, which) -> {
-                    int supIdx = spSupport.getSelectedItemPosition();
-                    if (supIdx == 1) {
-                        node.supportType = StructuralModel.SupportType.FIXED;
-                    } else if (supIdx == 2) {
-                        node.supportType = StructuralModel.SupportType.PINNED;
-                    } else if (supIdx == 3) {
-                        node.supportType = StructuralModel.SupportType.ROLLER;
-                    } else {
-                        node.supportType = StructuralModel.SupportType.FREE;
-                    }
-
                     double fx = 0.0, fy = 0.0, mz = 0.0;
                     try {
                         if (etFx.getText() != null && etFx.getText().length() > 0) {
@@ -594,7 +588,18 @@ public class StructuralFragment extends Fragment {
                     } catch (Exception ignored) {}
 
                     // Assign nodal load including moment (convert kN to N, kN·m to N·m)
-                    binding.gridEditorView.assignPointLoadWithMoment(node.id, fx * 1000.0, fy * 1000.0, 0.0, mz * 1000.0);
+                    binding.gridEditorView.assignPointLoadWithMoment(node.id, fx * 1000.0, fy * 1000.0, curFz, mz * 1000.0);
+                    int supIdx = spSupport.getSelectedItemPosition();
+                    if (supIdx == 1) {
+                        node.supportType = StructuralModel.SupportType.FIXED;
+                    } else if (supIdx == 2) {
+                        node.supportType = StructuralModel.SupportType.PINNED;
+                    } else if (supIdx == 3) {
+                        node.supportType = StructuralModel.SupportType.ROLLER;
+                    } else {
+                        node.supportType = StructuralModel.SupportType.FREE;
+                    }
+
                     Toast.makeText(requireContext(), String.format(java.util.Locale.US, "Node #%d: Updated (Fx=%.1f kN, Fy=%.1f kN, Mz=%.2f kN·m)", node.id, fx, fy, mz), Toast.LENGTH_SHORT).show();
                 })
                 .setNeutralButton(R.string.clear, (dialog, which) -> {
@@ -889,6 +894,7 @@ public class StructuralFragment extends Fragment {
                     }
 
                     // The grid already draws span loads. The solver assembles them once from the element.
+                    modelRevision++;
                     currentResult = null;
 
                     // Build release status string for toast
@@ -1078,6 +1084,8 @@ public class StructuralFragment extends Fragment {
                     StructuralModel.CustomMaterial customMat = new StructuralModel.CustomMaterial(customName, E, nu, rho, fy, fc);
                     customMaterialsList.removeIf(cm -> cm.name.equalsIgnoreCase(customName));
                     customMaterialsList.add(customMat);
+                    modelRevision++;
+                    currentResult = null;
                     if (currentModel != null) {
                         currentModel.customMaterials.removeIf(cm -> cm.name.equalsIgnoreCase(customName));
                         currentModel.customMaterials.add(customMat);
@@ -1129,8 +1137,8 @@ public class StructuralFragment extends Fragment {
             }
         }
 
-        if (model.panels.isEmpty() && !FrameAnalysisEngine.isPlanarFrame(model)) {
-            return "Direct stiffness reactions are unavailable for 3D frames.";
+        if (!FrameAnalysisEngine.supportsIndependentCheck(model)) {
+            return "Direct stiffness reactions are unavailable for this model.";
         }
         if (engineOutput.parseResult.error != null || engineOutput.reactions.isEmpty()) {
             return "Direct stiffness reactions are unavailable for this model.";
@@ -1229,8 +1237,10 @@ public class StructuralFragment extends Fragment {
         final File workDir = new File(ctx.getFilesDir(), "structural_analysis");
         if (!workDir.exists()) workDir.mkdirs();
         final File reportFile = new File(workDir, "Structural_Report.pdf");
+        final StructuralBeamDatParser.ParseResult reportResult = currentResult;
+        final StructuralModel reportModel = currentModel;
         
-        if (currentModel == null || currentResult == null) {
+        if (reportModel == null || reportResult == null) {
             Toast.makeText(ctx, R.string.toast_run_analysis_first, Toast.LENGTH_SHORT).show();
             return;
         }
@@ -1239,7 +1249,7 @@ public class StructuralFragment extends Fragment {
             boolean exported = false;
             try {
                 com.diamon.civil.structural.export.PDFReportGenerator generator = new com.diamon.civil.structural.export.PDFReportGenerator();
-                boolean success = generator.generateReport(ctx, currentModel, currentResult, "Structural Frame Analysis", null, reportFile);
+                boolean success = generator.generateReport(ctx, reportModel, reportResult, "Structural Frame Analysis", null, reportFile);
 
                 if (success && reportFile.exists()) {
                     com.diamon.civil.core.export.ExportManager manager = new com.diamon.civil.core.export.ExportManager(ctx);
@@ -1323,6 +1333,7 @@ public class StructuralFragment extends Fragment {
             ((com.diamon.civil.core.ui.MainActivity) hostActivity).maybeShowInterstitial();
         }
 
+        final long revision = modelRevision;
         currentResult = null;
         binding.pbStructural.setVisibility(View.VISIBLE);
         binding.btnSolveStructural.setEnabled(false);
@@ -1332,16 +1343,6 @@ public class StructuralFragment extends Fragment {
         final android.content.Context appContext = getContext().getApplicationContext();
         final File workDir = new File(getContext().getFilesDir(), "structural_analysis");
         if (!workDir.exists()) workDir.mkdirs();
-
-        double loadVal = 10000.0;
-        try {
-            if (binding.etLoadValue.getText() != null) {
-                loadVal = Double.parseDouble(binding.etLoadValue.getText().toString());
-            }
-        } catch (NumberFormatException e) {
-            // keep default
-        }
-        final double loadValue = loadVal;
 
         if (wakeLockHelper != null) {
             wakeLockHelper.acquire();
@@ -1363,7 +1364,7 @@ public class StructuralFragment extends Fragment {
                 if (memberAnalysis && !FrameAnalysisEngine.isPlanarFrame(model)) {
                     throw new IllegalArgumentException("Member loads and releases require an XY frame.");
                 }
-                String jsonModel = modelToJson(model, structureType, matName, secName, loadValue);
+                String jsonModel = modelToJson(model, matName, secName);
                 StructuralBeamDatParser.ParseResult parseResult;
                 if (memberAnalysis) {
                     logger.info("Planar direct stiffness analysis with member loads or releases.");
@@ -1394,7 +1395,7 @@ public class StructuralFragment extends Fragment {
                         throw new IllegalStateException(parseResult.error != null
                                 ? parseResult.error : "CalculiX returned no nodal displacements.");
                     }
-                    if (FrameAnalysisEngine.isPlanarFrame(model) || !model.panels.isEmpty()) {
+                    if (FrameAnalysisEngine.supportsIndependentCheck(model)) {
                         FrameAnalysisEngine.AnalysisOutput check = FrameAnalysisEngine.analyze(model);
                         if (check.parseResult.error == null) {
                             logger.info("Supplemental direct stiffness results (independent of CalculiX).");
@@ -1409,6 +1410,9 @@ public class StructuralFragment extends Fragment {
                     }
                 }
 
+                if (modelRevision != revision) {
+                    throw new IllegalStateException("Model changed during analysis. Run the updated model again.");
+                }
                 currentModel = model;
                 currentResult = parseResult;
                 binding.frameGLView.setModel(model, true);
@@ -1458,13 +1462,13 @@ public class StructuralFragment extends Fragment {
         return name.replaceAll("[^a-zA-Z0-9_]", "_");
     }
 
-    private String modelToJson(StructuralModel model, String structureType, String matName, String secName, double loadValue) {
+    private String modelToJson(StructuralModel model, String matName, String secName) {
         StringBuilder sb = new StringBuilder();
         sb.append("{ \"nodes\": [");
         
         for (int i = 0; i < model.nodes.size(); i++) {
             StructuralModel.Node n = model.nodes.get(i);
-            sb.append(String.format(java.util.Locale.US, "{\"id\":%d,\"x\":%f,\"y\":%f,\"z\":%f}", n.id, n.x, n.y, n.z));
+            sb.append(String.format(java.util.Locale.US, "{\"id\":%d,\"x\":%.15g,\"y\":%.15g,\"z\":%.15g}", n.id, n.x, n.y, n.z));
             if (i < model.nodes.size() - 1) sb.append(",");
         }
         
@@ -1614,94 +1618,14 @@ public class StructuralFragment extends Fragment {
                 }
             }
         } else {
-            // Fallback: Fix base nodes (lowest Y)
-            double minY = Double.MAX_VALUE;
-            for (StructuralModel.Node node : model.nodes) {
-                if (node.y < minY) minY = node.y;
-            }
-            for (StructuralModel.Node node : model.nodes) {
-                if (Math.abs(node.y - minY) < 0.001) {
-                    if (!firstConstraint) sb.append(",");
-                    sb.append("{\"nodeId\":").append(node.id).append(",\"dofs\":[1,2,3,4,5,6],\"value\":0}");
-                    firstConstraint = false;
-                }
-            }
+            throw new IllegalArgumentException("Define supports before solving.");
         }
         sb.append("],");
-        
-        // If user hasn't defined loads, apply intelligent default based on structural system:
-        if ((model.loads == null || model.loads.isEmpty()) && !FrameAnalysisEngine.hasMemberLoads(model)) {
-            double minY = Double.MAX_VALUE, maxY = -Double.MAX_VALUE;
-            double minX = Double.MAX_VALUE, maxX = -Double.MAX_VALUE;
-            for (StructuralModel.Node node : model.nodes) {
-                if (node.y < minY) minY = node.y;
-                if (node.y > maxY) maxY = node.y;
-                if (node.x < minX) minX = node.x;
-                if (node.x > maxX) maxX = node.x;
-            }
-
-            com.diamon.civil.structural.export.PDFReportGenerator.StructuralSystemType sysType =
-                    com.diamon.civil.structural.export.PDFReportGenerator.classifyStructure(model);
-
-            int loadedNodeId = model.nodes.get(0).id;
-            double loadFx = 0.0;
-            double loadFy = 0.0;
-
-            if (sysType == com.diamon.civil.structural.export.PDFReportGenerator.StructuralSystemType.MULTI_STORY_FRAME ||
-                sysType == com.diamon.civil.structural.export.PDFReportGenerator.StructuralSystemType.PORTAL_FRAME) {
-                // Multi-level Frame: Lateral load at top-left
-                double minTopX = Double.MAX_VALUE;
-                for (StructuralModel.Node node : model.nodes) {
-                    if (Math.abs(node.y - maxY) < 0.15 && node.x < minTopX) {
-                        minTopX = node.x;
-                        loadedNodeId = node.id;
-                    }
-                }
-                loadFx = loadValue;
-                loadFy = 0.0;
-            } else if (sysType == com.diamon.civil.structural.export.PDFReportGenerator.StructuralSystemType.PLANE_TRUSS) {
-                // Plane Truss / Bridge: Downward vertical load at center node
-                double midX = (minX + maxX) / 2.0;
-                double bestDist = Double.MAX_VALUE;
-                for (StructuralModel.Node node : model.nodes) {
-                    if (node.supportType == null || node.supportType == StructuralModel.SupportType.FREE) {
-                        double dist = Math.abs(node.x - midX);
-                        if (dist < bestDist) {
-                            bestDist = dist;
-                            loadedNodeId = node.id;
-                        }
-                    }
-                }
-                loadFx = 0.0;
-                loadFy = -loadValue;
-            } else {
-                // Flat Horizontal Beam: Downward vertical load on an unsupported span location
-                StructuralModel.Node freeNode = null;
-                for (StructuralModel.Node node : model.nodes) {
-                    if (node.supportType == null || node.supportType == StructuralModel.SupportType.FREE) {
-                        if (freeNode == null || Math.abs(node.x - (minX + maxX) / 2.0) < Math.abs(freeNode.x - (minX + maxX) / 2.0)) {
-                            freeNode = node;
-                        }
-                    }
-                }
-
-                if (freeNode != null) {
-                    loadedNodeId = freeNode.id;
-                } else {
-                    throw new IllegalArgumentException("Select a load node or apply a member load.");
-                }
-                loadFx = 0.0;
-                loadFy = -loadValue;
-            }
-            
-            model.loads = new java.util.ArrayList<>();
-            model.loads.add(new StructuralModel.Load(loadedNodeId, loadFx, loadFy, 0));
-        }
 
         sb.append("\"loads\": [");
         for (int i=0; i<model.loads.size(); i++) {
             StructuralModel.Load l = model.loads.get(i);
-            sb.append(String.format(java.util.Locale.US, "{\"nodeId\":%d,\"fx\":%f,\"fy\":%f,\"fz\":%f,\"mz\":%.15g}", l.nodeId, l.fx, l.fy, l.fz, l.mz));
+            sb.append(String.format(java.util.Locale.US, "{\"nodeId\":%d,\"fx\":%.15g,\"fy\":%.15g,\"fz\":%.15g,\"mz\":%.15g}", l.nodeId, l.fx, l.fy, l.fz, l.mz));
             if (i < model.loads.size() - 1) sb.append(",");
         }
         sb.append("]");
@@ -1719,19 +1643,33 @@ public class StructuralFragment extends Fragment {
         }
         java.util.HashSet<Integer> nodeIds = new java.util.HashSet<>();
         for (StructuralModel.Node node : model.nodes) {
-            nodeIds.add(node.id);
+            if (node.id <= 0 || !nodeIds.add(node.id) || !Double.isFinite(node.x)
+                    || !Double.isFinite(node.y) || !Double.isFinite(node.z)) {
+                throw new IllegalArgumentException("Invalid or duplicate node " + node.id);
+            }
         }
+        for (StructuralModel.Load l : model.loads) {
+            if (!nodeIds.contains(l.nodeId) || !Double.isFinite(l.fx) || !Double.isFinite(l.fy)
+                    || !Double.isFinite(l.fz) || !Double.isFinite(l.mz)) {
+                throw new IllegalArgumentException("Invalid load at node " + l.nodeId);
+            }
+        }
+        java.util.HashSet<Integer> elementIds = new java.util.HashSet<>();
         for (StructuralModel.Element element : model.elements) {
+            if (element.id <= 0 || !elementIds.add(element.id) || element.node1Id == element.node2Id) {
+                throw new IllegalArgumentException("Invalid or duplicate member " + element.id);
+            }
             if (!nodeIds.contains(element.node1Id) || !nodeIds.contains(element.node2Id)) {
                 throw new IllegalArgumentException("Element " + element.id + " references non-existent nodes");
             }
         }
         for (StructuralModel.Panel panel : model.panels) {
-            if (panel.nodeIds != null) {
-                for (int nid : panel.nodeIds) {
-                    if (!nodeIds.contains(nid)) {
-                        throw new IllegalArgumentException("Panel " + panel.id + " references non-existent node " + nid);
-                    }
+            if (!(panel.thickness > 0) || !Double.isFinite(panel.thickness) || panel.nodeIds == null) {
+                throw new IllegalArgumentException("Invalid panel " + panel.id);
+            }
+            for (int nid : panel.nodeIds) {
+                if (!nodeIds.contains(nid)) {
+                    throw new IllegalArgumentException("Panel " + panel.id + " references non-existent node " + nid);
                 }
             }
         }

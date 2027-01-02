@@ -180,14 +180,6 @@
                         </LinearLayout>
                     </LinearLayout>
 
-                    <!-- Hidden fields kept for data binding compatibility -->
-                    <EditText
-                        android:id="@+id/etLoadValue"
-                        android:layout_width="0dp"
-                        android:layout_height="0dp"
-                        android:visibility="gone"
-                        android:text="10000" />
-
                     <!-- Row 2: Complete Toolbar in HorizontalScrollView -->
                     <HorizontalScrollView
                         android:layout_width="match_parent"

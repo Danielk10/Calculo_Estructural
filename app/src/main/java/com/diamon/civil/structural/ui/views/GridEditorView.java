@@ -456,6 +456,7 @@ public class GridEditorView extends View {
                 loads.add(l.copy());
             }
         }
+        notifyModelChange();
         invalidate();
     }
 
@@ -519,6 +520,7 @@ public class GridEditorView extends View {
                 loads.add(new StructuralModel.Load(nodeId, fx, fy, fz));
             }
         }
+        notifyModelChange();
         invalidate();
     }
 
@@ -547,6 +549,7 @@ public class GridEditorView extends View {
                 loads.add(new StructuralModel.Load(nodeId, fx, fy, fz, mz));
             }
         }
+        notifyModelChange();
         invalidate();
     }
 
@@ -575,6 +578,7 @@ public class GridEditorView extends View {
     public void removeLoadForNode(int nodeId) {
         saveSnapshot();
         loads.removeIf(l -> l.nodeId == nodeId);
+        notifyModelChange();
         invalidate();
     }
 
