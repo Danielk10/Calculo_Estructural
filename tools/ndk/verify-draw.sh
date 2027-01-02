@@ -67,8 +67,20 @@ puts "DRAW_IGES_SEW_OK"
 exit
 EOF
 
+# Android real provee libEGL/libGLESv2/libGLESv3/libandroid en /system/lib*;
+# el rootfs mínimo de QEMU solo trae libc/libm/libdl/liblog/libz, así que
+# exponemos los stubs oficiales del sysroot NDK únicamente durante esta prueba.
+stub_dir="$tmp/ndk-platform-stubs"
+mkdir -p "$stub_dir"
+for syslib in libEGL.so libGLESv2.so libGLESv3.so libandroid.so; do
+  if [[ -f "$toolchain/sysroot/usr/lib/$stl_dir/$api/$syslib" ]]; then
+    cp "$toolchain/sysroot/usr/lib/$stl_dir/$api/$syslib" "$stub_dir/"
+  fi
+done
+
 echo "=== [$abi] DRAWEXE -b headless (OCCT 8.0.2 completo + GLTF + VTK sin Tk/X11) ==="
 env \
+  RUNTIME_LIBS="$prefix/lib:$stub_dir" \
   CASROOT="$prefix/share/opencascade" \
   CSF_OCCTResourcePath="$(dirname "$draw_res")" \
   DRAWHOME="$draw_res" \
