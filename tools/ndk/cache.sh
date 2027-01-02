@@ -7,7 +7,7 @@ set -euo pipefail
 
 work="${CAE_BUILD_ROOT:-/tmp/cae-android}"
 repo="${CAE_CACHE_REPO:-Danielk10/cae-android-ndk-cache}"
-base_tag="${CAE_CACHE_TAG:-ndk30-base-v1}"
+base_tag="${CAE_CACHE_TAG:-ndk30-base-v2}"
 
 usage() {
   cat >&2 <<'EOF'

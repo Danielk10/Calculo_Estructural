@@ -25,6 +25,11 @@ fi
 file "$host_vtk/bin/vtkWrapHierarchy-9.7" | grep -q 'x86-64' || { echo "vtkWrapHierarchy no es x86-64 host" >&2; exit 1; }
 vtk_tools_dir="$(dirname "$(find "$host_vtk" -name 'vtkcompiletools-config.cmake' | head -n 1)")"
 test -f "$vtk_tools_dir/vtkcompiletools-config.cmake"
+# VTKCompileTools son ejecutables x86_64 del anfitrión: ignorar comprobación de puntero 32/64-bit del destino
+vtk_tools_ver="$vtk_tools_dir/vtkcompiletools-config-version.cmake"
+if [[ -f "$vtk_tools_ver" ]] && grep -q 'PACKAGE_VERSION_UNSUITABLE TRUE' "$vtk_tools_ver"; then
+  sed -i '/if(NOT CMAKE_SIZEOF_VOID_P/,/endif()/d' "$vtk_tools_ver"
+fi
 
 # 2. Parches mínimos de compatibilidad Bionic y cross-compile (idempotentes)
 mmapio="$src/vtk/ThirdParty/netcdf/vtknetcdf/libsrc/mmapio.c"
