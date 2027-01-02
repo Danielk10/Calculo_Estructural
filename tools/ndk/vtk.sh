@@ -26,12 +26,19 @@ file "$host_vtk/bin/vtkWrapHierarchy-9.7" | grep -q 'x86-64' || { echo "vtkWrapH
 vtk_tools_dir="$(dirname "$(find "$host_vtk" -name 'vtkcompiletools-config.cmake' | head -n 1)")"
 test -f "$vtk_tools_dir/vtkcompiletools-config.cmake"
 
-# 2. Parches mínimos de compatibilidad Bionic (idempotentes)
+# 2. Parches mínimos de compatibilidad Bionic y cross-compile (idempotentes)
 mmapio="$src/vtk/ThirdParty/netcdf/vtknetcdf/libsrc/mmapio.c"
 if grep -q 'extern void \*mremap' "$mmapio" && ! grep -q '__BIONIC__' "$mmapio"; then
   sed -i '/extern void \*mremap/i #ifndef __BIONIC__' "$mmapio"
   sed -i '/extern void \*mremap/a #endif' "$mmapio"
 fi
+
+proj_cmake="$src/vtk/ThirdParty/libproj/vtklibproj/CMakeLists.txt"
+if grep -q 'set(EXE_SQLITE3 "\$<TARGET_FILE:VTK::sqlitebin>")' "$proj_cmake" && ! grep -q 'NOT DEFINED EXE_SQLITE3' "$proj_cmake"; then
+  sed -i 's|set(EXE_SQLITE3 "\$<TARGET_FILE:VTK::sqlitebin>")|if (NOT DEFINED EXE_SQLITE3 OR NOT EXE_SQLITE3)\n  set(EXE_SQLITE3 "$<TARGET_FILE:VTK::sqlitebin>")\nendif ()|' "$proj_cmake"
+fi
+host_sqlite3="$(command -v sqlite3 || true)"
+test -x "$host_sqlite3" || { echo "Falta sqlite3 en el anfitrión (apt-get install sqlite3)" >&2; exit 1; }
 
 compat="$build/vtk-compat"
 mkdir -p "$compat/sys"
@@ -57,6 +64,7 @@ vtk_ldflags="$ldflags -L$compat -L$prefix/lib -landroid_glue -llog -landroid -lE
 if [[ ! -f "$build/vtk/build.ninja" || "${CAE_FRESH_BUILD:-0}" == "1" ]]; then
 cmake -S "$src/vtk" -B "$build/vtk" "${cmake_args[@]}" \
   -DVTKCompileTools_DIR="$vtk_tools_dir" \
+  -DEXE_SQLITE3="$host_sqlite3" \
   -DHAVE_MREMAP:BOOL=ON \
   -DCMAKE_C_FLAGS="$vtk_cflags" \
   -DCMAKE_CXX_FLAGS="$vtk_cxxflags" \
@@ -78,15 +86,13 @@ cmake -S "$src/vtk" -B "$build/vtk" "${cmake_args[@]}" \
   -DVTK_MODULE_USE_EXTERNAL_VTK_zlib=ON \
   -DFREETYPE_INCLUDE_DIRS="$prefix/include/freetype2" \
   -DFREETYPE_LIBRARY="$prefix/lib/libfreetype.so" \
-  -DVTK_GROUP_ENABLE_StandAlone=DONT_WANT \
-  -DVTK_GROUP_ENABLE_Rendering=DONT_WANT \
-  -DVTK_GROUP_ENABLE_Parallel=DONT_WANT \
-  -DVTK_GROUP_ENABLE_Imaging=DONT_WANT \
+  -DVTK_GROUP_ENABLE_StandAlone=WANT \
+  -DVTK_GROUP_ENABLE_Rendering=YES \
   -DVTK_GROUP_ENABLE_Qt=NO \
   -DVTK_GROUP_ENABLE_Views=NO \
   -DVTK_GROUP_ENABLE_Web=NO \
   -DVTK_GROUP_ENABLE_MPI=NO \
-  -DVTK_MODULE_ENABLE_VTK_libproj=NO \
+  -DVTK_GROUP_ENABLE_Imaging=NO \
   -DVTK_MODULE_ENABLE_VTK_CommonCore=YES \
   -DVTK_MODULE_ENABLE_VTK_CommonDataModel=YES \
   -DVTK_MODULE_ENABLE_VTK_CommonExecutionModel=YES \
