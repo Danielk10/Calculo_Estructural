@@ -13,6 +13,7 @@ import com.diamon.civil.ads.NativeAdHelper;
 import com.diamon.civil.databinding.FragmentStructuralBinding;
 import com.diamon.civil.structural.engine.CalculixExecutor;
 import com.diamon.civil.structural.engine.FrameAnalysisEngine;
+import com.diamon.civil.structural.engine.BeamSection;
 import com.diamon.civil.structural.engine.StructuralBeamDatParser;
 import com.diamon.civil.structural.engine.NativeFeaCore;
 import com.diamon.civil.structural.engine.StructuralModel;
@@ -755,6 +756,7 @@ public class StructuralFragment extends Fragment {
         new MaterialAlertDialogBuilder(requireContext())
                 .setView(dialogView)
                 .setPositiveButton(R.string.apply, (dialog, which) -> {
+                    binding.gridEditorView.beginElementEdit();
                     if (spSec.getSelectedItem() != null) {
                         element.sectionName = spSec.getSelectedItem().toString();
                     }
@@ -886,17 +888,8 @@ public class StructuralFragment extends Fragment {
                         }
                     }
 
-                    // Also apply equivalent tributary nodal loads for compatibility with existing display
-                    if (!element.distLoads.isEmpty() || !element.pointLoads.isEmpty()) {
-                        double totalEquivW = 0.0, totalEquivP = 0.0;
-                        for (StructuralModel.ElementDistLoad dl : element.distLoads) {
-                            totalEquivW += ((dl.w1 + dl.w2) / 2.0) * (dl.endPos - dl.startPos) * length / 1000.0;
-                        }
-                        for (StructuralModel.ElementPointLoad pl : element.pointLoads) {
-                            totalEquivP += pl.fy / 1000.0;
-                        }
-                        binding.gridEditorView.assignDistributedLoadToElement(element, totalEquivW / length, totalEquivP);
-                    }
+                    // The grid already draws span loads. The solver assembles them once from the element.
+                    currentResult = null;
 
                     // Build release status string for toast
                     StringBuilder releaseInfo = new StringBuilder();
@@ -1246,7 +1239,7 @@ public class StructuralFragment extends Fragment {
             boolean exported = false;
             try {
                 com.diamon.civil.structural.export.PDFReportGenerator generator = new com.diamon.civil.structural.export.PDFReportGenerator();
-                boolean success = generator.generateReport(ctx, currentModel, currentResult, "Structural Frame Analysis", "Structural Engineer", reportFile);
+                boolean success = generator.generateReport(ctx, currentModel, currentResult, "Structural Frame Analysis", null, reportFile);
 
                 if (success && reportFile.exists()) {
                     com.diamon.civil.core.export.ExportManager manager = new com.diamon.civil.core.export.ExportManager(ctx);
@@ -1361,6 +1354,12 @@ public class StructuralFragment extends Fragment {
                 StructuralModel model = uiModel;
                 validateModel(model);
                 boolean memberAnalysis = FrameAnalysisEngine.needsMemberAnalysis(model);
+                for (StructuralModel.Element e : model.elements) {
+                    if (e.releaseStart.m11Released || e.releaseStart.m22Released
+                            || e.releaseEnd.m11Released || e.releaseEnd.m22Released) {
+                        throw new IllegalArgumentException("Only in-plane M33 releases are supported.");
+                    }
+                }
                 if (memberAnalysis && !FrameAnalysisEngine.isPlanarFrame(model)) {
                     throw new IllegalArgumentException("Member loads and releases require an XY frame.");
                 }
@@ -1473,6 +1472,8 @@ public class StructuralFragment extends Fragment {
         Map<String, MaterialDatabase.Material> usedMaterials = new LinkedHashMap<>();
         Map<String, double[]> usedSections = new LinkedHashMap<>();
         Map<String, String> sectionMatMap = new HashMap<>();
+        Map<Integer, StructuralModel.Node> nodesById = new HashMap<>();
+        for (StructuralModel.Node node : model.nodes) nodesById.put(node.id, node);
 
         for (int i = 0; i < model.elements.size(); i++) {
             StructuralModel.Element e = model.elements.get(i);
@@ -1480,7 +1481,11 @@ public class StructuralFragment extends Fragment {
             String eMat = (e.materialName != null && !e.materialName.isEmpty()) ? e.materialName : matName;
 
             String secKey = cleanElsetName(eSec) + "_" + cleanElsetName(eMat);
+            // A vertical Z member needs a different local orientation from XY members.
             String elsetName = "ES_" + secKey;
+            StructuralModel.Node start = nodesById.get(e.node1Id), end = nodesById.get(e.node2Id);
+            if (Math.abs(start.x - end.x) < 1e-5 && Math.abs(start.y - end.y) < 1e-5
+                    && Math.abs(start.z - end.z) > 1e-5) elsetName += "_Z";
             elementElsetMap.put(String.valueOf(e.id), elsetName);
 
             if (!usedMaterials.containsKey(eMat)) {
@@ -1490,16 +1495,18 @@ public class StructuralFragment extends Fragment {
 
             if (!usedSections.containsKey(elsetName)) {
                 SectionLibrary.Section s = sectionLibrary != null ? sectionLibrary.getSectionByName(eSec) : null;
-                double b = (s != null && s.b > 0 ? s.b : 200.0) / 1000.0;
-                double h;
-                if (s != null && s.Iy > 0 && (s.type == null || !s.type.toLowerCase(java.util.Locale.US).contains("rect"))) {
-                    // Equivalent height to match true strong-axis inertia Iy (in mm4): I = (b * h^3) / 12 => h = (12 * I / b)^(1/3)
-                    double I_m4 = s.Iy / 1.0e12; // mm4 to m4
-                    h = Math.cbrt(12.0 * I_m4 / b);
+                double[] dims;
+                if (s != null) {
+                    dims = BeamSection.rectangleMetres(s.A, s.Iz);
                 } else {
-                    h = (s != null && s.h > 0 ? s.h : 200.0) / 1000.0;
+                    com.diamon.civil.structural.export.PDFReportGenerator.SectionInfo info =
+                            com.diamon.civil.structural.export.PDFReportGenerator.getSectionProps(eSec);
+                    if ("Standard Beam Section".equals(info.type)) {
+                        throw new IllegalArgumentException("Unknown beam section: " + eSec);
+                    }
+                    dims = BeamSection.rectangleMetres(info.A_cm2 * 100, info.Iz_cm4 * 10000);
                 }
-                usedSections.put(elsetName, new double[]{b, h});
+                usedSections.put(elsetName, dims);
                 sectionMatMap.put(elsetName, eMat);
             }
         }
@@ -1551,7 +1558,7 @@ public class StructuralFragment extends Fragment {
         for (Map.Entry<String, MaterialDatabase.Material> entry : usedMaterials.entrySet()) {
             String mName = entry.getKey();
             MaterialDatabase.Material m = entry.getValue();
-            double E = (m != null ? m.E : 210000.0) * 1e6; // Convert MPa to Pa
+            double E = (m != null ? m.E : 200000.0) * 1e6; // Convert MPa to Pa
             double nu = (m != null ? m.nu : 0.3);
             double rho = (m != null ? m.rho : 7850);
             if (!firstMat) sb.append(",");
@@ -1568,7 +1575,7 @@ public class StructuralFragment extends Fragment {
             String elsetMat = sectionMatMap.get(elset);
             if (elsetMat == null) elsetMat = matName;
             if (!firstSection) sb.append(",");
-            sb.append(String.format(java.util.Locale.US, "{\"elset\":\"%s\",\"type\":\"BEAM\",\"material\":\"%s\",\"params\":[%f,%f]}", elset, elsetMat, dims[0], dims[1]));
+            sb.append(String.format(java.util.Locale.US, "{\"elset\":\"%s\",\"type\":\"BEAM\",\"material\":\"%s\",\"params\":[%.15g,%.15g]}", elset, elsetMat, dims[0], dims[1]));
             firstSection = false;
         }
         for (StructuralModel.Panel p : model.panels) {

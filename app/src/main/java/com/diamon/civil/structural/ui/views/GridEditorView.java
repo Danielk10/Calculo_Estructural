@@ -453,7 +453,7 @@ public class GridEditorView extends View {
         loads.clear();
         if (newLoads != null) {
             for (StructuralModel.Load l : newLoads) {
-                loads.add(new StructuralModel.Load(l.nodeId, l.fx, l.fy, l.fz));
+                loads.add(l.copy());
             }
         }
         invalidate();
@@ -568,30 +568,8 @@ public class GridEditorView extends View {
         return Math.sqrt(dx * dx + dy * dy + dz * dz);
     }
 
-    public void assignDistributedLoadToElement(StructuralModel.Element element, double w_kN_per_m, double pointLoad_kN) {
-        if (element == null) return;
-        StructuralModel.Node n1 = getNodeById(element.node1Id);
-        StructuralModel.Node n2 = getNodeById(element.node2Id);
-        if (n1 == null || n2 == null) return;
-
+    public void beginElementEdit() {
         saveSnapshot();
-        double length = getElementLength(element);
-        double totalDistForceN = (w_kN_per_m * length * 1000.0);
-        double totalPointForceN = (pointLoad_kN * 1000.0);
-        double halfForceN = (totalDistForceN + totalPointForceN) / 2.0;
-
-        // Apply tributary vertical force to n1 and n2
-        StructuralModel.Load l1 = getLoadForNode(n1.id);
-        double curFy1 = (l1 != null) ? l1.fy : 0.0;
-        double curFx1 = (l1 != null) ? l1.fx : 0.0;
-        assignPointLoad(n1.id, curFx1, curFy1 + halfForceN, 0.0);
-
-        StructuralModel.Load l2 = getLoadForNode(n2.id);
-        double curFy2 = (l2 != null) ? l2.fy : 0.0;
-        double curFx2 = (l2 != null) ? l2.fx : 0.0;
-        assignPointLoad(n2.id, curFx2, curFy2 + halfForceN, 0.0);
-
-        invalidate();
     }
 
     public void removeLoadForNode(int nodeId) {
@@ -645,7 +623,7 @@ public class GridEditorView extends View {
         for (StructuralModel.Node n : nodes) snapshot.nodes.add(n.copy());
         for (StructuralModel.Element e : elements) snapshot.elements.add(e.copy());
         for (StructuralModel.Panel p : panels) snapshot.panels.add(p.copy());
-        for (StructuralModel.Load l : loads) snapshot.loads.add(new StructuralModel.Load(l.nodeId, l.fx, l.fy, l.fz));
+        for (StructuralModel.Load l : loads) snapshot.loads.add(l.copy());
         undoStack.push(snapshot);
         if (undoStack.size() > MAX_UNDO) {
             undoStack.removeLast();
@@ -662,7 +640,7 @@ public class GridEditorView extends View {
         for (StructuralModel.Node n : previous.nodes) nodes.add(n.copy());
         for (StructuralModel.Element e : previous.elements) elements.add(e.copy());
         for (StructuralModel.Panel p : previous.panels) panels.add(p.copy());
-        for (StructuralModel.Load l : previous.loads) loads.add(new StructuralModel.Load(l.nodeId, l.fx, l.fy, l.fz));
+        for (StructuralModel.Load l : previous.loads) loads.add(l.copy());
         recalcNextIds();
         selectedNode = null;
         selectedElement = null;

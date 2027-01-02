@@ -14,12 +14,12 @@ CPP = ROOT / "app/src/main/cpp"
 JAVA = ROOT / "app/src/main/java/com/diamon/civil/solids/engine"
 
 
-def frame(load):
+def frame(load, dims):
     return dict(
         nodes=[dict(id=i+1, x=i/10, y=0, z=0) for i in range(21)],
         elements=[dict(id=i, type="B31", elset="bar", nodes=[i, i+1]) for i in range(1, 21)],
         materials=[dict(name="steel", youngModulus=200e9, poissonRatio=0, density=7850)],
-        sections=[dict(elset="bar", type="BEAM", material="steel", params=[0.1, 0.1])],
+        sections=[dict(elset="bar", type="BEAM", material="steel", params=dims)],
         constraints=[dict(nodeId=1, dofs=list(range(1, 7)), value=0)],
         loads=[dict(nodeId=21, fx=0, fy=0, fz=0) | load])
 
@@ -88,12 +88,19 @@ Transfinite Volume "*";
 
     # SI units. The B31 mesh has a small shear/discretization contribution in bending.
     inertia = 0.1**4/12
+    section = json.loads((ROOT / "app/src/main/assets/sections.json").read_text())
+    heb = next(s for s in section if s["name"] == "HEB200")
+    dims = json.loads(subprocess.check_output(["java", "-cp", tmp, "Box", str(heb["A"]),
+                                               str(heb["Iz"])], cwd=work, text=True))
     for case, load, dof, expected, tolerance in [
+        ("heb_axial", {"fx": 10000}, 1, 10000*2/(200e9*0.00781), 1e-5),
+        ("heb_moment", {"mz": 1000}, 2, 1000*2**2/(2*200e9*5696e-8), 1e-5),
         ("axial", {"fx": 10000}, 1, 10000*2/(200e9*0.01), 1e-5),
         ("bending", {"fy": -1000}, 2, -1000*2**3/(3*200e9*inertia), 0.003),
         ("moment", {"mz": 1000}, 2, 1000*2**2/(2*200e9*inertia), 1e-5),
     ]:
-        deck = subprocess.check_output([tmp / "export"], input=json.dumps(frame(load)), text=True)
+        model = frame(load, dims if case.startswith("heb_") else [0.1, 0.1])
+        deck = subprocess.check_output([tmp / "export"], input=json.dumps(model), text=True)
         (work / f"{case}.inp").write_text(deck)
         android("ccx", "-i", case)
         tip, = (r for r in values(work / f"{case}.dat", "displacements (vx,vy,vz)") if r[0] == 21)
@@ -115,8 +122,14 @@ int main() {
         (tmp / "Box.java").write_text('''import java.io.File;
 import com.diamon.civil.solids.engine.SolidInpAssembler;
 import com.diamon.civil.solids.engine.SolidResults;
+import com.diamon.civil.structural.engine.BeamSection;
 class Box {
     public static void main(String[] args) throws Exception {
+        if (args.length == 2) {
+            System.out.println(java.util.Arrays.toString(BeamSection.rectangleMetres(
+                    Double.parseDouble(args[0]), Double.parseDouble(args[1]))));
+            return;
+        }
         if (args.length > 0) {
             SolidResults dat = SolidResults.read(new File("."));
             SolidResults frd = SolidResults.readFrd(new File("job_solid.frd"));
@@ -136,7 +149,8 @@ class Box {
         subprocess.run(["g++", "-std=c++17", "-I", CPP / "include", CPP / "AnalysisModel.cpp",
                         tmp / "export.cpp", "-o", tmp / "export"], check=True)
         subprocess.run(["javac", "-d", tmp, JAVA / "SolidInpAssembler.java",
-                        JAVA / "SolidResults.java", tmp / "Box.java"], check=True)
+                        JAVA / "SolidResults.java", JAVA.parents[1] / "structural/engine/BeamSection.java",
+                        tmp / "Box.java"], check=True)
         for abi in sys.argv[1:] or ["arm64-v8a", "armeabi-v7a", "x86", "x86_64"]:
             if abi not in {"arm64-v8a", "armeabi-v7a", "x86", "x86_64", "riscv64"}:
                 raise ValueError(abi)
