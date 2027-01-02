@@ -18,6 +18,7 @@ done
 vtk_cmake_dir="$(dirname "$(find "$prefix/lib/cmake" -name 'vtk-config.cmake' 2>/dev/null | head -n 1)" 2>/dev/null || true)"
 test -f "$vtk_cmake_dir/vtk-config.cmake" || { echo "Falta vtk-config.cmake en $prefix/lib/cmake; ejecuta vtk.sh primero" >&2; exit 1; }
 
+if [[ ! -f "$build/occt/build.ninja" || "${CAE_FRESH_BUILD:-0}" == "1" ]]; then
 cmake -S "$src/occt" -B "$build/occt" "${cmake_args[@]}" \
   -DBUILD_LIBRARY_TYPE=Shared \
   -DBUILD_USE_PCH=ON \
@@ -84,6 +85,7 @@ cmake -S "$src/occt" -B "$build/occt" "${cmake_args[@]}" \
   -DINSTALL_DIR_BIN=bin \
   -DCMAKE_C_FLAGS_RELEASE="-O1 -g0 -DNDEBUG" \
   -DCMAKE_CXX_FLAGS_RELEASE="-O1 -g0 -DNDEBUG"
+fi
 
 cmake --build "$build/occt" --parallel "$jobs"
 cmake --install "$build/occt"

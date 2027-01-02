@@ -9,5 +9,8 @@ test -f "$src/rapidjson/include/rapidjson/rapidjson.h" || {
 rm -rf "$prefix/include/rapidjson"
 mkdir -p "$prefix/include"
 cp -a "$src/rapidjson/include/rapidjson" "$prefix/include/"
+# Upstream RapidJSON fix (3b2441b8): remove broken operator= on const members for Clang 19+ / C++17
+sed -i 's|GenericStringRef& operator=(const GenericStringRef& rhs) { s = rhs\.s; length = rhs\.length; }|// operator= removed for Clang/C++17 compatibility (const members)|' \
+  "$prefix/include/rapidjson/document.h"
 test -f "$prefix/include/rapidjson/document.h"
 test -f "$prefix/include/rapidjson/error/en.h"
