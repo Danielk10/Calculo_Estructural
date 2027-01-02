@@ -17,10 +17,12 @@ fetch() {
   fi
   echo "$digest  $path" | sha256sum -c -
 }
-while read -r name digest path; do
-  fetch "host/gcc16/debs/$name.deb" "$digest" "https://deb.debian.org/debian/$path"
-  dpkg-deb -x "host/gcc16/debs/$name.deb" host/gcc16
-done < "$here/gfortran.lock"
+if [[ ! -x host/gcc16/usr/bin/aarch64-linux-gnu-gfortran-16 ]]; then
+  while read -r name digest path; do
+    fetch "host/gcc16/debs/$name.deb" "$digest" "https://deb.debian.org/debian/$path"
+    dpkg-deb -x "host/gcc16/debs/$name.deb" host/gcc16
+  done < "$here/gfortran.lock"
+fi
 while read -r archive name digest url; do
   if [[ -n "${CAE_SOURCES:-}" && " $CAE_SOURCES " != *" $name "* ]]; then continue; fi
   fetch "dl/$archive" "$digest" "$url"
