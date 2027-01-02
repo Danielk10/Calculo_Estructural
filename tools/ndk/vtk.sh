@@ -7,7 +7,7 @@ test -s "$prefix/lib/libfreetype.so" || { echo "Falta libfreetype.so; ejecuta fr
 
 # 1. Compilar VTKCompileTools nativo del anfitrión Linux (una sola vez en $work/host/vtk-tools)
 host_vtk="$work/host/vtk-tools"
-if [[ ! -f "$host_vtk/lib/cmake/vtkcompiletools-9.7/VTKCompileToolsConfig.cmake" ]]; then
+if [[ ! -f "$host_vtk/lib/cmake/vtkcompiletools-9.7/vtkcompiletools-config.cmake" ]]; then
   cmake -S "$src/vtk" -B "$work/host/vtk-tools-build" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="$host_vtk" \
@@ -17,8 +17,8 @@ if [[ ! -f "$host_vtk/lib/cmake/vtkcompiletools-9.7/VTKCompileToolsConfig.cmake"
   cmake --install "$work/host/vtk-tools-build"
   rm -rf "$work/host/vtk-tools-build"
 fi
-vtk_tools_dir="$(dirname "$(find "$host_vtk" -name 'VTKCompileToolsConfig.cmake' | head -n 1)")"
-test -f "$vtk_tools_dir/VTKCompileToolsConfig.cmake"
+vtk_tools_dir="$(dirname "$(find "$host_vtk" -name 'vtkcompiletools-config.cmake' | head -n 1)")"
+test -f "$vtk_tools_dir/vtkcompiletools-config.cmake"
 
 # 2. Parches mínimos de compatibilidad Bionic (idempotentes)
 mmapio="$src/vtk/ThirdParty/netcdf/vtknetcdf/libsrc/mmapio.c"
@@ -34,7 +34,7 @@ cat > "$compat/sys/termios.h" <<'EOF'
 EOF
 
 # 3. Compilar android_native_app_glue + stub android_main con NDK r30 (sin Termux)
-glue_dir="$NDK/sources/android/native_app_glue"
+glue_dir="$ndk/sources/android/native_app_glue"
 test -f "$glue_dir/android_native_app_glue.c" || { echo "Falta $glue_dir/android_native_app_glue.c" >&2; exit 1; }
 "$CC" $flags -O2 -I"$glue_dir" -c "$glue_dir/android_native_app_glue.c" -o "$compat/native_app_glue.o"
 cat > "$compat/android_main_stub.c" <<'EOF'

@@ -69,6 +69,10 @@ case "$cmd" in
     tar --zstd -cf "$arc" -C "$work/prefix" \
       --exclude='*OpenSees*' \
       --exclude='*opensees*' \
+      --exclude='*/bin/ccx' \
+      --exclude='*/lib/libspooles*' \
+      --exclude='*/lib/libarpack*' \
+      --exclude='*/include/spooles' \
       --exclude='*.apk' \
       --exclude='*.aab' \
       --exclude='*.jks' \
