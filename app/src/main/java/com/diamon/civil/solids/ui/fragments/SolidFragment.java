@@ -71,7 +71,7 @@ public class SolidFragment extends Fragment {
                                 if (rawFileName == null || rawFileName.trim().isEmpty()) {
                                     rawFileName = "imported_cad.step";
                                 }
-                                final String fileName = rawFileName;
+                                final String fileName = SampleSimulationCase.importedGeometryName(rawFileName);
 
                                 if (!isSupportedCadFormat(fileName)) {
                                     String warnMsg = "Incompatible CAD format: '" + fileName + "'. Supported formats: STEP (*.step, *.stp), IGES (*.iges, *.igs), BREP (*.brep), GEO (*.geo).";
@@ -523,7 +523,7 @@ public class SolidFragment extends Fragment {
                 benchFile = new File(workDir, "cantilever_benchmark.geo");
             }
             boolean isCantileverActive = activeSimulationGeometry != null &&
-                    activeSimulationGeometry.getName().toLowerCase(java.util.Locale.US).startsWith("cantilever");
+                    SampleSimulationCase.isBenchmarkGeometry(activeSimulationGeometry.getName());
             if (benchFile.exists() || isCantileverActive) {
                 availableGeometries.add(benchFile);
                 displayNames.add(getString(R.string.geo_item_benchmark));
@@ -534,7 +534,7 @@ public class SolidFragment extends Fragment {
                 if (files != null) {
                     for (File f : files) {
                         String name = f.getName().toLowerCase(java.util.Locale.US);
-                        if (name.startsWith("cantilever") || name.equals("gmsh_cad_driver.geo")) continue;
+                        if (SampleSimulationCase.isBenchmarkGeometry(name) || name.equals("gmsh_cad_driver.geo")) continue;
                         if (isSupportedCadFormat(name)) {
                             availableGeometries.add(f);
                             if (name.equals("box.brep")) displayNames.add(getString(R.string.geo_item_box));
@@ -561,7 +561,7 @@ public class SolidFragment extends Fragment {
                         break;
                     }
                 }
-                if (!alreadyContains && !selectFile.getName().toLowerCase(java.util.Locale.US).startsWith("cantilever")) {
+                if (!alreadyContains && !SampleSimulationCase.isBenchmarkGeometry(selectFile.getName())) {
                     availableGeometries.add(selectFile);
                     displayNames.add("📥 " + selectFile.getName());
                 }
@@ -575,7 +575,7 @@ public class SolidFragment extends Fragment {
             int selectedIndex = 0;
             if (selectFile != null && isSupportedCadFormat(selectFile.getName())) {
                 String selectName = selectFile.getName().toLowerCase(java.util.Locale.US);
-                if (selectName.startsWith("cantilever")) {
+                if (SampleSimulationCase.isBenchmarkGeometry(selectName)) {
                     selectedIndex = 0;
                 } else {
                     for (int i = 0; i < availableGeometries.size(); i++) {

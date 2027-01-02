@@ -110,7 +110,7 @@ public class GmshRunner {
         String nameLower = inputFile.getName().toLowerCase(java.util.Locale.US);
 
         // If wedge formulation is requested and active model is cantilever benchmark, ensure we use the extruded wedge definition
-        if (isWedge && (nameLower.startsWith("cantilever") || nameLower.equals("cantilever.geo") || nameLower.equals("cantilever_benchmark.geo"))) {
+        if (isWedge && SampleSimulationCase.isBenchmarkGeometry(nameLower)) {
             try {
                 targetInput = SampleSimulationCase.createCantileverWedgeGeo(workDir);
                 nameLower = targetInput.getName().toLowerCase(java.util.Locale.US);

@@ -5,6 +5,7 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 import static org.junit.Assert.*;
 
+import com.diamon.civil.structural.engine.BeamSection;
 import com.diamon.civil.structural.engine.StructuralBeamDatParser;
 import com.diamon.civil.structural.engine.StructuralBeamFrdParser;
 import com.diamon.civil.structural.engine.StructuralModel;
@@ -14,11 +15,7 @@ import java.io.FileWriter;
 import java.io.PrintWriter;
 import java.util.*;
 
-/**
- * Validates ALL 12 presets / structural examples available in the application
- * against real CalculiX solver execution (ccx), physics equilibrium,
- * deflection coherence, AISC 360-22 interaction, and professional PDF reporting.
- */
+/** Solve the twelve presets and a custom frame, then check output and in-plane force balance. */
 public class StructuralAllPresetsValidationTest {
 
     @Rule
@@ -59,15 +56,7 @@ public class StructuralAllPresetsValidationTest {
             }
             if (!usedSections.containsKey(elset)) {
                 PDFReportGenerator.SectionInfo sec = PDFReportGenerator.getSectionProps(eSec);
-                double b = sec.b_mm / 1000.0;
-                double h;
-                if (!sec.type.toLowerCase(Locale.US).contains("rect")) {
-                    double I_m4 = sec.Iz_cm4 * 1.0e-8; // cm4 to m4
-                    h = Math.cbrt(12.0 * I_m4 / b);
-                } else {
-                    h = sec.d_mm / 1000.0;
-                }
-                usedSections.put(elset, new double[]{b, h});
+                usedSections.put(elset, BeamSection.rectangleMetres(sec.A_cm2 * 100, sec.Iz_cm4 * 10000));
                 sectionMatMap.put(elset, eMat);
             }
 
@@ -153,13 +142,18 @@ public class StructuralAllPresetsValidationTest {
                 }
             } else {
                 sb.append("*BEAM SECTION, ELSET=").append(elset).append(", MATERIAL=").append(matName).append(", SECTION=RECT\n");
-                sb.append(String.format(Locale.US, "%.6f, %.6f\n", dims[0], dims[1]));
+                sb.append(String.format(Locale.US, "%.12g, %.12g\n", dims[0], dims[1]));
                 sb.append("0, 0, -1\n");
             }
         }
 
         boolean hasPanels = !model.panels.isEmpty();
         boolean hasBeams = !model.elements.isEmpty();
+
+        sb.append("*NSET, NSET=RESTRAINED\n");
+        for (StructuralModel.Node n : model.nodes) {
+            if (n.supportType != StructuralModel.SupportType.FREE) sb.append(n.id).append('\n');
+        }
 
         sb.append("*STEP\n*STATIC\n*BOUNDARY\n");
         for (StructuralModel.Node n : model.nodes) {
@@ -185,7 +179,7 @@ public class StructuralAllPresetsValidationTest {
             if (Math.abs(l.fz) > 1e-4) sb.append(String.format(Locale.US, "%d, 3, %.2f\n", l.nodeId, l.fz));
         }
 
-        sb.append("*NODE PRINT, NSET=NALL\nU\n*NODE FILE\nU\n");
+        sb.append("*NODE PRINT, NSET=NALL\nU\n*NODE PRINT, NSET=RESTRAINED, TOTALS=ONLY\nRF\n*NODE FILE\nU\n");
         if (hasBeams && !hasPanels) {
             sb.append("*EL FILE, SECTION FORCES, OUTPUT=2D\nS\n");
         } else {
@@ -206,8 +200,7 @@ public class StructuralAllPresetsValidationTest {
         }
 
         // 1. Run real CalculiX ccx
-        File ccxBin = new File("/home/danielpdiamon/.local/bin/ccx");
-        String ccxCmd = ccxBin.exists() ? ccxBin.getAbsolutePath() : "ccx";
+        String ccxCmd = System.getProperty("ccx.path", "ccx");
         ProcessBuilder pb = new ProcessBuilder(ccxCmd, testName);
         pb.directory(workDir);
         pb.redirectErrorStream(true);
@@ -224,12 +217,15 @@ public class StructuralAllPresetsValidationTest {
         StructuralBeamDatParser datParser = new StructuralBeamDatParser();
         StructuralBeamDatParser.ParseResult parseResult = datParser.parse(datFile);
 
+        assertNull(testName, parseResult.error);
+        assertTrue(testName, parseResult.displacements.size() >= model.nodes.size());
         assertTrue("Max displacement must be non-negative and finite for " + testName,
                 parseResult.maxDisp >= 0.0 && !Double.isNaN(parseResult.maxDisp) && !Double.isInfinite(parseResult.maxDisp));
 
-        // 3. Parse FRD file if generated
+        // 3. Parse the requested FRD output
         File frdFile = new File(workDir, testName + ".frd");
-        if (frdFile.exists()) {
+        assertTrue(testName, frdFile.length() > 0);
+        if (!model.elements.isEmpty() && model.panels.isEmpty()) {
             StructuralBeamFrdParser frdParser = new StructuralBeamFrdParser();
             StructuralBeamFrdParser.ParseResult frdRes = frdParser.parse(frdFile);
             if (frdRes.forces != null && !frdRes.forces.isEmpty()) {
@@ -281,16 +277,34 @@ public class StructuralAllPresetsValidationTest {
         assertEquals("Total applied Fx matches model definition for " + testName, expectedTotalFx, totalAppliedFx, 1e-2);
         assertEquals("Total applied Fy matches model definition for " + testName, expectedTotalFy, totalAppliedFy, 1e-2);
 
-        double totalReactionRx = -totalAppliedFx;
-        double totalReactionRy = -totalAppliedFy;
-        assertEquals("Global X Equilibrium balance residual is 0 for " + testName, 0.0, totalAppliedFx + totalReactionRx, 1e-6);
-        assertEquals("Global Y Equilibrium balance residual is 0 for " + testName, 0.0, totalAppliedFy + totalReactionRy, 1e-6);
+        // RF is the net force at these nodes. Subtract any external force applied
+        // directly to a support, e.g. the middle roller in the continuous beam.
+        String dat = java.nio.file.Files.readString(datFile.toPath());
+        String header = "total force (fx,fy,fz) for set RESTRAINED and time";
+        int start = dat.lastIndexOf(header);
+        assertTrue("Missing support forces in " + testName, start >= 0);
+        String[] force = dat.substring(dat.indexOf('\n', start) + 1).trim().split("\\s+");
+        double rx = Double.parseDouble(force[0]);
+        double ry = Double.parseDouble(force[1]);
+        for (StructuralModel.Node n : model.nodes) {
+            if (n.supportType == StructuralModel.SupportType.FREE) continue;
+            for (StructuralModel.Load load : model.loads) {
+                if (load.nodeId == n.id) {
+                    rx -= load.fx;
+                    ry -= load.fy;
+                }
+            }
+        }
+        System.out.printf(Locale.US, "[%s] Support reactions (N) = (%.7g, %.7g)%n", testName, rx, ry);
+        // The printed totals have seven significant digits.
+        assertEquals(testName + " X balance (N)", -totalAppliedFx, rx, 0.01);
+        assertEquals(testName + " Y balance (N)", -totalAppliedFy, ry, 0.01);
 
         // 5. Structure Classification Check
         PDFReportGenerator.StructuralSystemType sysType = PDFReportGenerator.classifyStructure(model);
         assertNotNull("System classification must not be null for " + testName, sysType);
 
-        // 6. AISC 360-22 Capacity and Stress check
+        // 6. Validate section and material data
         for (StructuralModel.Element e : model.elements) {
             String secName = e.sectionName != null ? e.sectionName : "HEB200";
             String matName = e.materialName != null ? e.materialName : "Structural Steel A36";

@@ -13,6 +13,8 @@ import com.diamon.civil.solids.engine.SolidDisplacementFrdParser;
 import com.diamon.civil.structural.engine.CalculixExecutor;
 
 public class SolidInpAssemblerTest {
+    private static final File ROOT = new File("app/src").isDirectory() ? new File(".") : new File("..");
+    private static final String CCX = System.getProperty("ccx.path", "ccx");
 
     @Rule
     public TemporaryFolder tempFolder = new TemporaryFolder();
@@ -22,26 +24,24 @@ public class SolidInpAssemblerTest {
         File workDir = tempFolder.newFolder("work");
         File rawInp = new java.io.File(workDir, "job_solid_raw.inp");
         
-        // Write mock raw .inp mesh file with nodes along the Z axis (0 to 10)
-        // and no physical groups (to trigger the coordinate-based fallback)
+        // A brick elongated along Z, with no physical groups.
         try (PrintWriter pw = new PrintWriter(new FileWriter(rawInp))) {
             pw.println("*NODE, NSET=Nall");
-            pw.println("1, 0.0, 0.0, 0.0");
-            pw.println("2, 0.0, 0.0, 1.0");
-            pw.println("3, 0.0, 0.0, 2.0");
-            pw.println("4, 0.0, 0.0, 3.0");
-            pw.println("5, 0.0, 0.0, 4.0");
-            pw.println("6, 0.0, 0.0, 5.0");
-            pw.println("7, 0.0, 0.0, 6.0");
-            pw.println("8, 0.0, 0.0, 8.0");
-            pw.println("9, 0.0, 0.0, 9.0");
-            pw.println("10, 0.0, 0.0, 10.0");
-            pw.println("*ELEMENT, TYPE=C3D4, ELSET=Eall");
-            pw.println("1, 1, 2, 3, 4");
-            pw.println("2, 7, 8, 9, 10");
+            pw.println("1, 0, 0, 0");
+            pw.println("2, 1, 0, 0");
+            pw.println("3, 1, 1, 0");
+            pw.println("4, 0, 1, 0");
+            pw.println("5, 0, 0, 10");
+            pw.println("6, 1, 0, 10");
+            pw.println("7, 1, 1, 10");
+            pw.println("8, 0, 1, 10");
+            pw.println("*ELEMENT, TYPE=C3D8, ELSET=Eall");
+            pw.println("1, 1, 2, 3, 4, 5, 6, 7, 8");
         }
 
-        // Run the assembler. The target group IDs don't exist, so it should trigger the coordinate fallback
+        // Automatic selection is explicit. An unrecognized named group must not move the load.
+        assertThrows(IOException.class, () -> SolidInpAssembler.assemble(workDir, "job_solid", "Steel",
+                210000.0, 0.3, -500.0, "invalid_fixed_id", "invalid_load_id"));
         SolidInpAssembler.assemble(
             workDir, 
             "job_solid", 
@@ -49,8 +49,8 @@ public class SolidInpAssemblerTest {
             210000.0, 
             0.3, 
             -500.0, 
-            "invalid_fixed_id", 
-            "invalid_load_id"
+            "AUTO",
+            "AUTO"
         );
 
         // Verify the final assembly file exists and contains the correct outputs
@@ -60,19 +60,8 @@ public class SolidInpAssemblerTest {
         assertTrue("Final .inp file should be created", finalInp.exists());
         assertTrue("nsets.inp file should be created", nsetsInp.exists());
 
-        // Read nsets.inp contents
-        String nsetsContent = new String(Files.readAllBytes(nsetsInp.toPath()));
-        System.out.println("Generated nsets.inp contents:\n" + nsetsContent);
-
-        // NFix should contain node 1 (lowest Z = 0.0)
-        // NLoad should contain node 10 (highest Z = 10.0)
-        assertTrue("NFix should be defined", nsetsContent.contains("*NSET, NSET=NFix"));
-        assertTrue("NLoad should be defined", nsetsContent.contains("*NSET, NSET=NLoad"));
-        
-        // Node 1 (Z=0) should be fixed because it is min Z
-        assertTrue("Node 1 should be in NFix", nsetsContent.contains("1"));
-        // Node 10 (Z=10) should be loaded because it is max Z
-        assertTrue("Node 10 should be in NLoad", nsetsContent.contains("10"));
+        assertEquals(java.util.List.of("*NSET, NSET=NFix", "1,2,3,4", "*NSET, NSET=NLoad", "5,6,7,8"),
+                Files.readAllLines(nsetsInp.toPath()));
     }
 
     @Test
@@ -109,7 +98,7 @@ public class SolidInpAssemblerTest {
         assertEquals("Gmsh should exit with 0", 0, codeGmsh);
 
         // 4. Assemble the CalculiX input using SolidInpAssembler (will trigger coordinate fallback!)
-        SolidInpAssembler.assemble(workDir, "linkrods", "Steel", 210000.0, 0.3, -200.0, "nonexistent_fixed", "nonexistent_load");
+        SolidInpAssembler.assemble(workDir, "linkrods", "Steel", 210000.0, 0.3, -200.0, "AUTO", "AUTO");
 
         // 5. Execute local system CalculiX solver via app's multi-core CalculixExecutor
         CalculixExecutor executor = new CalculixExecutor(workDir, null, workDir);
@@ -123,8 +112,8 @@ public class SolidInpAssemblerTest {
         String summary = SolidDisplacementFrdParser.parseAndSummarize(frdFile);
         System.out.println("Calculated STEP FEA Summary:\n" + summary);
         
-        assertTrue("Summary should contain displacement nodes", summary.contains("Nodes with displacement") || summary.contains("WARNING"));
-        assertTrue("Summary should contain max displacement node", summary.contains("Node with maximum displacement") || summary.contains("WARNING"));
+        assertTrue("Summary should contain displacement nodes", summary.contains("Nodes with displacement"));
+        assertTrue("Summary should contain max displacement node", summary.contains("Node with maximum displacement"));
     }
 
     @Test
@@ -161,7 +150,7 @@ public class SolidInpAssemblerTest {
         assertEquals("Gmsh should exit with 0", 0, codeGmsh);
 
         // 4. Assemble the CalculiX input using SolidInpAssembler (will trigger coordinate fallback!)
-        SolidInpAssembler.assemble(workDir, "bracket", "Steel", 210000.0, 0.3, -150.0, "nonexistent_fixed", "nonexistent_load");
+        SolidInpAssembler.assemble(workDir, "bracket", "Steel", 210000.0, 0.3, -150.0, "AUTO", "AUTO");
 
         // 5. Execute local system CalculiX solver via app's multi-core CalculixExecutor
         CalculixExecutor executor = new CalculixExecutor(workDir, null, workDir);
@@ -175,8 +164,8 @@ public class SolidInpAssemblerTest {
         String summary = SolidDisplacementFrdParser.parseAndSummarize(frdFile);
         System.out.println("Calculated BRACKET FEA Summary:\n" + summary);
         
-        assertTrue("Summary should contain displacement nodes", summary.contains("Nodes with displacement") || summary.contains("WARNING"));
-        assertTrue("Summary should contain max displacement node", summary.contains("Node with maximum displacement") || summary.contains("WARNING"));
+        assertTrue("Summary should contain displacement nodes", summary.contains("Nodes with displacement"));
+        assertTrue("Summary should contain max displacement node", summary.contains("Node with maximum displacement"));
     }
 
     @Test
@@ -240,7 +229,7 @@ public class SolidInpAssemblerTest {
         assertEquals("Gmsh should exit with 0", 0, codeGmsh);
 
         // 4. Assemble the CalculiX input using SolidInpAssembler (triggers coordinate fallback!)
-        SolidInpAssembler.assemble(workDir, "bar", "Steel", 210000.0, 0.3, -300.0, "nonexistent_fixed", "nonexistent_load");
+        SolidInpAssembler.assemble(workDir, "bar", "Steel", 210000.0, 0.3, -300.0, "AUTO", "AUTO");
 
         // 5. Run CalculiX Solver ccx via app's multi-core CalculixExecutor
         CalculixExecutor executor = new CalculixExecutor(workDir, null, workDir);
@@ -253,60 +242,62 @@ public class SolidInpAssemblerTest {
 
         String summary = SolidDisplacementFrdParser.parseAndSummarize(frdFile);
         System.out.println("Generated CAD Solve Summary:\n" + summary);
-        assertTrue("Summary should contain displacement nodes", summary.contains("Nodes with displacement") || summary.contains("WARNING"));
-        assertTrue("Summary should contain max displacement node", summary.contains("Node with maximum displacement") || summary.contains("WARNING"));
+        assertTrue("Summary should contain displacement nodes", summary.contains("Nodes with displacement"));
+        assertTrue("Summary should contain max displacement node", summary.contains("Node with maximum displacement"));
+    }
+
+    private static void runTool(File dir, String... command) throws Exception {
+        File log = new File(dir, "run.log");
+        Process process = new ProcessBuilder(command).directory(dir)
+                .redirectErrorStream(true).redirectOutput(log).start();
+        int code = process.waitFor();
+        if (code != 0) fail(command[0] + " exited with " + code + "\n" + Files.readString(log.toPath()));
     }
 
     @Test
-    public void testFrdParserOnAssetsSamples() {
-        File porticoFrd = new File("/home/danielpdiamon/Calculo_Estructural/app/src/main/assets/test_portico.frd");
-        if (porticoFrd.exists()) {
-            String summary = SolidDisplacementFrdParser.parseAndSummarize(porticoFrd);
-            assertNotNull("Summary should not be null", summary);
-            assertTrue("Should handle FRD without DISP gracefully", summary.contains("WARNING") || summary.contains("Nodes with displacement"));
-        }
+    public void testFrdParserOnAssetsSamples() throws Exception {
+        checkAssetDisplacements("test_portico", "*NODE FILE, OUTPUT=2D", 4);
+        checkAssetDisplacements("test_calculix", "*NODE FILE", 8);
+    }
 
-        File calculixFrd = new File("/home/danielpdiamon/Calculo_Estructural/app/src/main/assets/test_calculix.frd");
-        if (calculixFrd.exists()) {
-            String summary = SolidDisplacementFrdParser.parseAndSummarize(calculixFrd);
-            assertNotNull("Summary should not be null", summary);
-            assertTrue("Should handle FRD gracefully", summary.contains("WARNING") || summary.contains("Nodes with displacement"));
+    private void checkAssetDisplacements(String job, String request, int nodes) throws Exception {
+        File dir = tempFolder.newFolder(job);
+        File input = new File(ROOT, "app/src/main/assets/" + job + ".inp");
+        String deck = Files.readString(input.toPath());
+        // The packaged examples request U in the DAT only. Ask for the same field in the FRD.
+        Files.writeString(new File(dir, job + ".inp").toPath(),
+                deck.replace("*NODE PRINT", request + "\nU\n*NODE PRINT"));
+        runTool(dir, CCX, job);
+        File frd = new File(dir, job + ".frd");
+        SolidResults result = SolidResults.readFrd(frd);
+        assertEquals(job, nodes, result.displacementCount);
+        assertTrue(job, result.displacements.get(0).mag > 0);
+        assertTrue(SolidDisplacementFrdParser.parseAndSummarize(frd).contains("Nodes with displacement"));
+    }
+
+    @Test
+    public void testImportedGeometryDoesNotSelectOrOverwriteTheBenchmark() {
+        assertTrue(SampleSimulationCase.isBenchmarkGeometry("cantilever.geo"));
+        for (String name : java.util.List.of("cantilever.geo", "Cantilever_Wedge.geo", "cantilever_benchmark.geo")) {
+            assertFalse(SampleSimulationCase.isBenchmarkGeometry(SampleSimulationCase.importedGeometryName(name)));
+        }
+        for (String name : java.util.List.of("cantilever_plate.step", "cantilever_plate.geo", "cantilever.igs")) {
+            assertFalse(SampleSimulationCase.isBenchmarkGeometry(name));
+            assertEquals(name, SampleSimulationCase.importedGeometryName(name));
         }
     }
 
     @Test
     public void testSampleStepAndGeoSolving() throws Exception {
-        File stepFile = new File("/home/danielpdiamon/Calculo_Estructural/sample_models/cantilever_plate.step");
-        if (stepFile.exists()) {
-            File workDir = tempFolder.newFolder("work_step_sample");
-            File rawInp = new File(workDir, "sample_raw.inp");
-
-            // 1. Mesh STEP model with Gmsh
-            ProcessBuilder pbGmsh = new ProcessBuilder("gmsh", stepFile.getAbsolutePath(), "-3", "-format", "inp", "-o", rawInp.getAbsolutePath());
-            pbGmsh.redirectErrorStream(true);
-            Process pGmsh = pbGmsh.start();
-            int codeGmsh = pGmsh.waitFor();
-            assertEquals("Gmsh meshing STEP should succeed", 0, codeGmsh);
-
-            // 2. Assemble INP with SolidInpAssembler
-            SolidInpAssembler.assemble(workDir, "sample", "Steel", 210000.0, 0.3, -1000.0, "Fixed", "Loaded");
-
-            // 3. Run CalculiX ccx
-            ProcessBuilder pbCcx = new ProcessBuilder("/home/danielpdiamon/.local/bin/ccx", "sample");
-            pbCcx.directory(workDir);
-            pbCcx.redirectErrorStream(true);
-            Process pCcx = pbCcx.start();
-            try (BufferedReader reader = new BufferedReader(new InputStreamReader(pCcx.getInputStream()))) {
-                while (reader.readLine() != null) {}
-            }
-            int codeCcx = pCcx.waitFor();
-            assertEquals("CalculiX solving STEP sample should succeed", 0, codeCcx);
-
-            File frdFile = new File(workDir, "sample.frd");
-            assertTrue("Results .frd should exist", frdFile.exists());
-            String summary = SolidDisplacementFrdParser.parseAndSummarize(frdFile);
-            assertTrue("Summary should contain solved displacement nodes", summary.contains("Nodes with displacement") || summary.contains("WARNING"));
-        }
+        File stepFile = new File(ROOT, "sample_models/cantilever_plate.step");
+        assertTrue(stepFile.isFile());
+        File dir = tempFolder.newFolder("work_step_sample");
+        runTool(dir, "gmsh", stepFile.getAbsolutePath(), "-3", "-format", "inp", "-o", "sample_raw.inp");
+        SolidInpAssembler.assemble(dir, "sample", "Steel", 210000.0, 0.3, -1000.0, "AUTO", "AUTO");
+        runTool(dir, CCX, "sample");
+        SolidResults result = SolidResults.readFrd(new File(dir, "sample.frd"));
+        assertTrue(result.displacementCount > 0);
+        assertTrue(result.displacements.get(0).mag > 0);
     }
 
     @Test
@@ -376,34 +367,8 @@ public class SolidInpAssemblerTest {
         
         // 1. Generate standard cantilever benchmark (or extruded prism for C3D6/C3D15)
         boolean isWedge = elemType.contains("6") || elemType.contains("15");
-        File geoFile;
-        if (isWedge) {
-            geoFile = new File(workDir, "cantilever_wedge.geo");
-            String wedgeGeo = "Point(1) = {0, 0, 0, 5.0};\n" +
-                    "Point(2) = {0, 10, 0, 5.0};\n" +
-                    "Point(3) = {0, 10, 10, 5.0};\n" +
-                    "Point(4) = {0, 0, 10, 5.0};\n" +
-                    "Line(1) = {1, 2};\n" +
-                    "Line(2) = {2, 3};\n" +
-                    "Line(3) = {3, 1};\n" +
-                    "Line(4) = {1, 3};\n" +
-                    "Line(5) = {3, 4};\n" +
-                    "Line(6) = {4, 1};\n" +
-                    "Line Loop(1) = {1, 2, 3};\n" +
-                    "Plane Surface(1) = {1};\n" +
-                    "Line Loop(2) = {-3, 5, 6};\n" +
-                    "Plane Surface(2) = {2};\n" +
-                    "ext1[] = Extrude {100, 0, 0} { Surface{1}; Layers{10}; Recombine; };\n" +
-                    "ext2[] = Extrude {100, 0, 0} { Surface{2}; Layers{10}; Recombine; };\n" +
-                    "Physical Surface(\"Fixed\") = {1, 2};\n" +
-                    "Physical Surface(\"Loaded\") = {ext1[0], ext2[0]};\n" +
-                    "Physical Volume(\"Steel\") = {ext1[1], ext2[1]};\n";
-            try (PrintWriter pw = new PrintWriter(new FileWriter(geoFile))) {
-                pw.write(wedgeGeo);
-            }
-        } else {
-            geoFile = SampleSimulationCase.createCantileverGeo(workDir);
-        }
+        File geoFile = isWedge ? SampleSimulationCase.createCantileverWedgeGeo(workDir)
+                : SampleSimulationCase.createCantileverGeo(workDir);
         assertTrue("geo file should exist", geoFile.exists());
         
         // 2. Determine Gmsh options based on formulation
@@ -414,7 +379,12 @@ public class SolidInpAssemblerTest {
         meshOpts.append("Mesh.ElementOrder=").append(is2nd ? 2 : 1).append(";");
         if (is2nd) meshOpts.append(" Mesh.SecondOrderIncomplete=1; Mesh.SecondOrderLinear=1; Mesh.Optimize=1;");
         if (isHex) {
-            meshOpts.append(" Mesh.Recombine3DAll=1; Mesh.Algorithm=6; Mesh.SubdivisionAlgorithm=2; Mesh.Recombine3DLevel=2; Mesh.Algorithm3D=1;");
+            // The reference OCCT box has eight end-face edges and four longitudinal edges.
+            // Use the same 25 x 3 x 3 brick mesh for full and reduced integration.
+            Files.writeString(geoFile.toPath(),
+                    "Transfinite Curve {1:8} = 4; Transfinite Curve {9:12} = 26;\n" +
+                    "Transfinite Surface {:}; Recombine Surface {:}; Transfinite Volume {:};\n",
+                    java.nio.file.StandardOpenOption.APPEND);
         } else if (!isWedge) {
             meshOpts.append(" Mesh.Algorithm3D=1; Mesh.Recombine3DAll=0;");
         }
@@ -432,7 +402,7 @@ public class SolidInpAssemblerTest {
         );
         pbGmsh.directory(workDir);
         pbGmsh.redirectErrorStream(true);
-        Process pGmsh = pbGmsh.start();
+        Process pGmsh = pbGmsh.redirectOutput(new File(workDir, "gmsh.log")).start();
         int codeGmsh = pGmsh.waitFor();
         assertEquals("Gmsh meshing for " + elemType + " should succeed with code 0", 0, codeGmsh);
         assertTrue("raw INP should exist for " + elemType, rawInp.exists());
@@ -444,14 +414,14 @@ public class SolidInpAssemblerTest {
         assertTrue("Clean INP should exist for " + elemType, cleanInp.exists());
         assertTrue("Final INP should exist for " + elemType, finalInp.exists());
         
-        // 4. Solve with the app's CalculixExecutor (verifies multi-core execution with all CPU cores and automatic stale file cleanup)
+        String mesh = Files.readString(cleanInp.toPath());
+        assertTrue("Mesh must contain " + elemType, mesh.contains("*ELEMENT, TYPE=" + elemType + ","));
+
+        // 4. Solve using the app's CalculiX executor.
         CalculixExecutor executor = new CalculixExecutor(workDir, null, workDir);
-        int cores = Runtime.getRuntime().availableProcessors();
         String ccxResult = executor.executeCalculix("job");
-        System.out.println("Multi-Core CalculiX (" + cores + " cores) Output for " + elemType + ":\n" + ccxResult);
-        assertTrue("CalculiX solving for " + elemType + " with " + cores + " cores should succeed (Exit Code 0)",
-                   CalculixExecutor.wasSuccessful(ccxResult));
-        
+        assertTrue(elemType + "\n" + ccxResult, CalculixExecutor.wasSuccessful(ccxResult));
+
         // 5. Verify results .frd and .dat
         File frdFile = new File(workDir, "job.frd");
         File datFile = new File(workDir, "job.dat");
@@ -462,51 +432,22 @@ public class SolidInpAssemblerTest {
         assertNotNull("FRD summary should not be null for " + elemType, summary);
         assertTrue("Displacements should be extracted for " + elemType, summary.contains("Nodes with displacement"));
 
-        // 6. Verify physical realism from .dat file (non-zero, non-NaN displacement and stress)
-        double maxUy = 0.0;
-        double maxStress = 0.0;
-        try (BufferedReader reader = new BufferedReader(new FileReader(datFile))) {
-            String line;
-            boolean inDisp = false;
-            boolean inStress = false;
-            while ((line = reader.readLine()) != null) {
-                String trimmed = line.trim();
-                if (trimmed.isEmpty()) continue;
-                String lower = trimmed.toLowerCase(Locale.US);
-                if (lower.contains("displacements (vx,vy,vz)")) {
-                    inDisp = true; inStress = false; continue;
-                }
-                if (lower.contains("stresses (elem, integ.pnt.")) {
-                    inStress = true; inDisp = false; continue;
-                }
-                if (inDisp) {
-                    String[] parts = trimmed.split("\\s+");
-                    if (parts.length >= 4 && Character.isDigit(parts[0].charAt(0))) {
-                        try {
-                            double uy = Double.parseDouble(parts[2].replace('D', 'E'));
-                            if (Math.abs(uy) > Math.abs(maxUy)) maxUy = uy;
-                        } catch (NumberFormatException ignore) {}
-                    }
-                } else if (inStress) {
-                    String[] parts = trimmed.split("\\s+");
-                    if (parts.length >= 8 && Character.isDigit(parts[0].charAt(0))) {
-                        try {
-                            double sxx = Double.parseDouble(parts[2].replace('D', 'E'));
-                            double syy = Double.parseDouble(parts[3].replace('D', 'E'));
-                            double szz = Double.parseDouble(parts[4].replace('D', 'E'));
-                            double sxy = Double.parseDouble(parts[5].replace('D', 'E'));
-                            double sxz = Double.parseDouble(parts[6].replace('D', 'E'));
-                            double syz = Double.parseDouble(parts[7].replace('D', 'E'));
-                            double vm = Math.sqrt(0.5 * (Math.pow(sxx-syy, 2) + Math.pow(syy-szz, 2) + Math.pow(szz-sxx, 2) + 6*(sxy*sxy + syz*syz + sxz*sxz)));
-                            if (vm > maxStress) maxStress = vm;
-                        } catch (NumberFormatException ignore) {}
-                    }
-                }
-            }
+        // 6. Check the same readers used for PDF output. FRD stores fewer digits than DAT.
+        SolidResults dat = SolidResults.readDat(datFile);
+        SolidResults frd = SolidResults.readFrd(frdFile);
+        assertTrue(elemType, dat.displacementCount > 0);
+        assertEquals(elemType, dat.displacementCount, frd.displacementCount);
+        SolidResults.DispEntry peak = dat.displacements.get(0);
+        assertEquals(elemType, peak.mag, frd.displacements.get(0).mag, 1e-5 * peak.mag);
+        assertTrue("Displacement must follow the downward load", peak.uy < 0);
+        double maxStress = dat.stresses.get(0).vm;
+        assertTrue("Expected positive von Mises stress for " + elemType, maxStress > 0);
+        if (is2nd) {
+            // PL³ / 3EI = 0.20 mm. Allow for shear and the finite mesh.
+            assertEquals(elemType, -0.20, peak.uy, 0.01);
         }
-        System.out.println("[" + elemType + "] Solved Max Deflection: " + Math.abs(maxUy) + " mm | Max von Mises Stress: " + maxStress + " MPa");
-        assertTrue("Max displacement must be non-zero and non-NaN for " + elemType, Math.abs(maxUy) > 0.0 && !Double.isNaN(maxUy));
-        assertTrue("Max stress must be non-zero and non-NaN for " + elemType, maxStress > 0.0 && !Double.isNaN(maxStress));
+        System.out.printf(Locale.US, "[%s] Uy = %.7f mm, peak von Mises = %.6f MPa%n",
+                elemType, peak.uy, maxStress);
     }
 
     @Test
@@ -565,7 +506,7 @@ public class SolidInpAssemblerTest {
         );
         pbGmsh.directory(workDir);
         pbGmsh.redirectErrorStream(true);
-        Process pGmsh = pbGmsh.start();
+        Process pGmsh = pbGmsh.redirectOutput(new File(workDir, "gmsh.log")).start();
         int codeGmsh = pGmsh.waitFor();
         assertEquals("Gmsh meshing should succeed with code 0", 0, codeGmsh);
 
@@ -673,14 +614,14 @@ public class SolidInpAssemblerTest {
             pw.println("1, 1, 2, 3, 4");
         }
 
-        SolidInpAssembler.assemble(workDir, "job", "Steel", 200000.0, 0.3, -100.0, 2, "X_MIN", "X_MIN", "C3D4");
+        assertThrows(IOException.class, () -> SolidInpAssembler.assemble(workDir, "job", "Steel",
+                200000.0, 0.3, -100.0, 2, "X_MIN", "X_MIN", "C3D4"));
+        assertFalse("Conflicting regions must not create a solver input", new File(workDir, "job.inp").exists());
 
-        File nsetsInp = new File(workDir, "nsets.inp");
-        assertTrue("nsets.inp should exist", nsetsInp.exists());
-        String nsetsContent = new String(Files.readAllBytes(nsetsInp.toPath()));
-
-        assertTrue("NFix should exist", nsetsContent.contains("*NSET, NSET=NFix"));
-        assertTrue("NLoad should exist", nsetsContent.contains("*NSET, NSET=NLoad"));
+        // Faces sharing an edge are valid. Only the free node may receive load.
+        SolidInpAssembler.assemble(workDir, "job", "Steel", 200000.0, 0.3, -100.0, 2, "X_MIN", "Y_MIN", "C3D4");
+        assertEquals(java.util.List.of("*NSET, NSET=NFix", "1,3,4", "*NSET, NSET=NLoad", "2"),
+                Files.readAllLines(new File(workDir, "nsets.inp").toPath()));
     }
 
     @Test
@@ -717,7 +658,7 @@ public class SolidInpAssemblerTest {
             );
             pbGmsh.directory(workDir);
             pbGmsh.redirectErrorStream(true);
-            Process pGmsh = pbGmsh.start();
+            Process pGmsh = pbGmsh.redirectOutput(new File(workDir, "gmsh.log")).start();
             int codeGmsh = pGmsh.waitFor();
             assertEquals("Gmsh meshing should succeed on run " + run, 0, codeGmsh);
 
@@ -781,7 +722,7 @@ public class SolidInpAssemblerTest {
         );
         pbGmsh.directory(workDir);
         pbGmsh.redirectErrorStream(true);
-        Process pGmsh = pbGmsh.start();
+        Process pGmsh = pbGmsh.redirectOutput(new File(workDir, "gmsh.log")).start();
         int codeGmsh = pGmsh.waitFor();
         assertEquals("Gmsh meshing on sphere should succeed", 0, codeGmsh);
 
@@ -851,7 +792,7 @@ public class SolidInpAssemblerTest {
             );
             pbGmsh.directory(workDir);
             pbGmsh.redirectErrorStream(true);
-            Process pGmsh = pbGmsh.start();
+            Process pGmsh = pbGmsh.redirectOutput(new File(workDir, "gmsh.log")).start();
             int codeGmsh = pGmsh.waitFor();
             assertEquals("Gmsh meshing should succeed for " + geoName + " (iteration " + i + ")", 0, codeGmsh);
 

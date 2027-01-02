@@ -9,6 +9,18 @@ import java.nio.charset.StandardCharsets;
 public final class SampleSimulationCase {
     public static final String CANTILEVER_NAME = "cantilever";
 
+    /** Only these generated files belong to the built-in benchmark. */
+    public static boolean isBenchmarkGeometry(String name) {
+        return "cantilever.geo".equalsIgnoreCase(name)
+                || "cantilever_benchmark.geo".equalsIgnoreCase(name)
+                || "cantilever_wedge.geo".equalsIgnoreCase(name);
+    }
+
+    public static String importedGeometryName(String name) {
+        String leaf = new File(name).getName();
+        return isBenchmarkGeometry(leaf) ? "imported_" + leaf : leaf;
+    }
+
     private SampleSimulationCase() {
     }
 

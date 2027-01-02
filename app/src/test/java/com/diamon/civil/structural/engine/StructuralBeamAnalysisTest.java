@@ -11,26 +11,33 @@ import java.util.List;
 import java.util.Locale;
 
 public class StructuralBeamAnalysisTest {
+    private static final String CCX = System.getProperty("ccx.path", "ccx");
+    private static final File ROOT = new File("app/src").isDirectory() ? new File(".") : new File("..");
 
     @Rule
     public TemporaryFolder tempFolder = new TemporaryFolder();
 
     @Test
-    public void testDatParserOnAssetsPortico() {
-        File datFile = new File("/home/danielpdiamon/Calculo_Estructural/app/src/main/assets/test_portico.dat");
-        if (datFile.exists()) {
-            StructuralBeamDatParser parser = new StructuralBeamDatParser();
-            StructuralBeamDatParser.ParseResult result = parser.parse(datFile);
-            
-            assertNull("Parser error should be null", result.error);
-            assertNotNull("Displacements should not be null", result.displacements);
-            assertEquals("Should parse 4 node displacements", 4, result.displacements.size());
-            
-            // Node 3 and 4 should have lateral displacement
-            StructuralBeamDatParser.NodeDisplacement n3 = result.displacements.get(2);
-            assertEquals("Node ID should be 3", 3, n3.nodeId);
-            assertTrue("Node 3 should have positive UX displacement", n3.ux > 0);
-        }
+    public void testDatParserOnAssetsPortico() throws Exception {
+        File workDir = tempFolder.newFolder("asset");
+        Files.copy(new File(ROOT, "app/src/main/assets/test_portico.inp").toPath(),
+                new File(workDir, "test_portico.inp").toPath());
+        Process process = new ProcessBuilder(CCX, "test_portico").directory(workDir)
+                .redirectErrorStream(true).redirectOutput(new File(workDir, "ccx.log")).start();
+        assertEquals(0, process.waitFor());
+        File datFile = new File(workDir, "test_portico.dat");
+        assertTrue(datFile.isFile());
+        StructuralBeamDatParser parser = new StructuralBeamDatParser();
+        StructuralBeamDatParser.ParseResult result = parser.parse(datFile);
+
+        assertNull("Parser error should be null", result.error);
+        assertNotNull("Displacements should not be null", result.displacements);
+        assertEquals("Should parse 4 node displacements", 4, result.displacements.size());
+
+        // Node 3 and 4 should have lateral displacement
+        StructuralBeamDatParser.NodeDisplacement n3 = result.displacements.get(2);
+        assertEquals("Node ID should be 3", 3, n3.nodeId);
+        assertTrue("Node 3 should have positive UX displacement", n3.ux > 0);
     }
 
     @Test
@@ -69,7 +76,7 @@ public class StructuralBeamAnalysisTest {
         }
 
         // 2. Execute local CalculiX solver ccx
-        ProcessBuilder pbCcx = new ProcessBuilder("/home/danielpdiamon/.local/bin/ccx", "cantilever_beam");
+        ProcessBuilder pbCcx = new ProcessBuilder(CCX, "cantilever_beam");
         pbCcx.directory(workDir);
         pbCcx.redirectErrorStream(true);
         Process pCcx = pbCcx.start();
@@ -130,51 +137,22 @@ public class StructuralBeamAnalysisTest {
 
     @Test
     public void testSamplePortalFrameAndSpaceFrame() throws Exception {
-        File portalInp = new File("/home/danielpdiamon/Calculo_Estructural/sample_models/portal_frame_2d.inp");
-        if (portalInp.exists()) {
-            File workDir = tempFolder.newFolder("work_portal");
-            Files.copy(portalInp.toPath(), new File(workDir, "portal_frame_2d.inp").toPath());
+        checkFrame("portal_frame_2d", 4);
+        checkFrame("space_frame_3d", 8);
+    }
 
-            ProcessBuilder pbCcx = new ProcessBuilder("/home/danielpdiamon/.local/bin/ccx", "portal_frame_2d");
-            pbCcx.directory(workDir);
-            pbCcx.redirectErrorStream(true);
-            Process pCcx = pbCcx.start();
-            try (BufferedReader r = new BufferedReader(new InputStreamReader(pCcx.getInputStream()))) {
-                while (r.readLine() != null) {}
-            }
-            int code = pCcx.waitFor();
-            assertEquals("CalculiX should solve 2D portal frame with 0", 0, code);
-
-            File datFile = new File(workDir, "portal_frame_2d.dat");
-            assertTrue("DAT file should exist", datFile.exists());
-            StructuralBeamDatParser parser = new StructuralBeamDatParser();
-            StructuralBeamDatParser.ParseResult res = parser.parse(datFile);
-            assertNotNull("Displacements should not be null", res.displacements);
-            assertEquals("4 nodes in portal frame", 4, res.displacements.size());
-        }
-
-        File spaceInp = new File("/home/danielpdiamon/Calculo_Estructural/sample_models/space_frame_3d.inp");
-        if (spaceInp.exists()) {
-            File workDir = tempFolder.newFolder("work_space");
-            Files.copy(spaceInp.toPath(), new File(workDir, "space_frame_3d.inp").toPath());
-
-            ProcessBuilder pbCcx = new ProcessBuilder("/home/danielpdiamon/.local/bin/ccx", "space_frame_3d");
-            pbCcx.directory(workDir);
-            pbCcx.redirectErrorStream(true);
-            Process pCcx = pbCcx.start();
-            try (BufferedReader r = new BufferedReader(new InputStreamReader(pCcx.getInputStream()))) {
-                while (r.readLine() != null) {}
-            }
-            int code = pCcx.waitFor();
-            assertEquals("CalculiX should solve 3D space frame with 0", 0, code);
-
-            File datFile = new File(workDir, "space_frame_3d.dat");
-            assertTrue("DAT file should exist", datFile.exists());
-            StructuralBeamDatParser parser = new StructuralBeamDatParser();
-            StructuralBeamDatParser.ParseResult res = parser.parse(datFile);
-            assertNotNull("Displacements should not be null", res.displacements);
-            assertEquals("8 nodes in 3D space frame", 8, res.displacements.size());
-        }
+    private void checkFrame(String job, int nodes) throws Exception {
+        File dir = tempFolder.newFolder(job);
+        Files.copy(new File(ROOT, "sample_models/" + job + ".inp").toPath(),
+                new File(dir, job + ".inp").toPath());
+        Process process = new ProcessBuilder(CCX, job).directory(dir)
+                .redirectErrorStream(true).redirectOutput(new File(dir, "ccx.log")).start();
+        assertEquals(job, 0, process.waitFor());
+        StructuralBeamDatParser.ParseResult result = new StructuralBeamDatParser()
+                .parse(new File(dir, job + ".dat"));
+        assertNull(job, result.error);
+        assertEquals(job, nodes, result.displacements.size());
+        assertTrue(job, result.maxDisp > 0);
     }
 
     @Test
@@ -228,7 +206,7 @@ public class StructuralBeamAnalysisTest {
         }
 
         // Solve with ccx
-        ProcessBuilder pbCcx = new ProcessBuilder("/home/danielpdiamon/.local/bin/ccx", "seismic_frame");
+        ProcessBuilder pbCcx = new ProcessBuilder(CCX, "seismic_frame");
         pbCcx.directory(workDir);
         pbCcx.redirectErrorStream(true);
         Process pCcx = pbCcx.start();
@@ -384,27 +362,22 @@ public class StructuralBeamAnalysisTest {
             pw.println("*END STEP");
         }
 
-        // Run CalculiX if available
-        File ccxBin = new File("/home/danielpdiamon/.local/bin/ccx");
-        if (!ccxBin.exists()) ccxBin = new File("/usr/bin/ccx");
-        if (ccxBin.exists()) {
-            ProcessBuilder pb = new ProcessBuilder(ccxBin.getAbsolutePath(), "custom_user_job");
-            pb.directory(workDir);
-            pb.redirectErrorStream(true);
-            Process proc = pb.start();
-            try (BufferedReader r = new BufferedReader(new InputStreamReader(proc.getInputStream()))) {
-                while (r.readLine() != null) {}
-            }
-            proc.waitFor();
-
-            File datFile = new File(workDir, "custom_user_job.dat");
-            assertTrue("CalculiX .dat file must exist for manual user load test", datFile.exists());
-            StructuralBeamDatParser parser = new StructuralBeamDatParser();
-            StructuralBeamDatParser.ParseResult res = parser.parse(datFile);
-            assertNotNull("Parse result must not be null", res);
-            assertTrue("Displacements must be computed", res.displacements != null && !res.displacements.isEmpty());
-            System.out.printf("Custom User Load Simulation PASSED: Displacements count=%d, Max Deflection=%.4f mm%n",
-                    res.displacements.size(), res.maxDisp * 1000.0);
+        ProcessBuilder pb = new ProcessBuilder(CCX, "custom_user_job");
+        pb.directory(workDir);
+        pb.redirectErrorStream(true);
+        Process proc = pb.start();
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(proc.getInputStream()))) {
+            while (r.readLine() != null) {}
         }
+        assertEquals(0, proc.waitFor());
+
+        File datFile = new File(workDir, "custom_user_job.dat");
+        assertTrue("CalculiX .dat file must exist for manual user load test", datFile.exists());
+        StructuralBeamDatParser parser = new StructuralBeamDatParser();
+        StructuralBeamDatParser.ParseResult res = parser.parse(datFile);
+        assertNotNull("Parse result must not be null", res);
+        assertTrue("Displacements must be computed", res.displacements != null && !res.displacements.isEmpty());
+        System.out.printf("Custom User Load Simulation PASSED: Displacements count=%d, Max Deflection=%.4f mm%n",
+                res.displacements.size(), res.maxDisp * 1000.0);
     }
 }
