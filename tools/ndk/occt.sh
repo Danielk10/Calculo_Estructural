@@ -70,6 +70,8 @@ cmake -S "$src/occt" -B "$build/occt" "${cmake_args[@]}" \
   -D3RDPARTY_TBB_LIBRARY="$prefix/lib/libtbb.so" \
   -D3RDPARTY_TBBMALLOC_LIBRARY="$prefix/lib/libtbbmalloc.so" \
   -D3RDPARTY_VTK_DIR="$prefix" \
+  -D3RDPARTY_VTK_INCLUDE_DIR="$prefix/include/vtk-9.7" \
+  -D3RDPARTY_VTK_LIBRARY_DIR="$prefix/lib" \
   -DVTK_DIR="$vtk_cmake_dir" \
   -DINSTALL_TCL=OFF \
   -DINSTALL_FREETYPE=OFF \
@@ -80,7 +82,8 @@ cmake -S "$src/occt" -B "$build/occt" "${cmake_args[@]}" \
   -DINSTALL_DIR_LIB=lib \
   -DINSTALL_DIR_INCLUDE=include/opencascade \
   -DINSTALL_DIR_BIN=bin \
-  -DCMAKE_CXX_FLAGS_RELEASE="-O1 -DNDEBUG"
+  -DCMAKE_C_FLAGS_RELEASE="-O1 -g0 -DNDEBUG" \
+  -DCMAKE_CXX_FLAGS_RELEASE="-O1 -g0 -DNDEBUG"
 
 cmake --build "$build/occt" --parallel "$jobs"
 cmake --install "$build/occt"
@@ -99,6 +102,7 @@ if [[ -L "$draw_bin" ]]; then
   cp -a "$real_draw" "$draw_bin"
 fi
 test -x "$draw_bin" || { echo "Falta $draw_bin" >&2; exit 1; }
+"$STRIP" --strip-unneeded "$draw_bin" "$prefix"/lib/libTK*.so
 bash "$tools_dir/check-elf.sh" "$abi" \
   "$draw_bin" \
   "$prefix/lib/libTKernel.so" \

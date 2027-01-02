@@ -50,8 +50,8 @@ EOF
 "$CC" $flags -O2 -I"$glue_dir" -c "$compat/android_main_stub.c" -o "$compat/android_main_stub.o"
 "$AR" rcs "$compat/libandroid_glue.a" "$compat/native_app_glue.o" "$compat/android_main_stub.o"
 
-vtk_cflags="$flags -O2 -I$compat -I$glue_dir -I$prefix/include -Wno-implicit-function-declaration"
-vtk_cxxflags="$flags -O2 -I$compat -I$glue_dir -I$prefix/include -Wno-implicit-function-declaration"
+vtk_cflags="$flags -O2 -g0 -I$compat -I$glue_dir -I$prefix/include -Wno-implicit-function-declaration"
+vtk_cxxflags="$flags -O2 -g0 -I$compat -I$glue_dir -I$prefix/include -Wno-implicit-function-declaration"
 vtk_ldflags="$ldflags -L$compat -L$prefix/lib -landroid_glue -llog -landroid -lEGL -lGLESv2 -lm"
 
 if [[ ! -f "$build/vtk/build.ninja" || "${CAE_FRESH_BUILD:-0}" == "1" ]]; then
@@ -60,6 +60,8 @@ cmake -S "$src/vtk" -B "$build/vtk" "${cmake_args[@]}" \
   -DHAVE_MREMAP:BOOL=ON \
   -DCMAKE_C_FLAGS="$vtk_cflags" \
   -DCMAKE_CXX_FLAGS="$vtk_cxxflags" \
+  -DCMAKE_C_FLAGS_RELEASE="-O2 -g0 -DNDEBUG" \
+  -DCMAKE_CXX_FLAGS_RELEASE="-O2 -g0 -DNDEBUG" \
   -DCMAKE_SHARED_LINKER_FLAGS="$vtk_ldflags" \
   -DCMAKE_MODULE_LINKER_FLAGS="$vtk_ldflags" \
   -DCMAKE_EXE_LINKER_FLAGS="$vtk_ldflags" \
@@ -76,12 +78,15 @@ cmake -S "$src/vtk" -B "$build/vtk" "${cmake_args[@]}" \
   -DVTK_MODULE_USE_EXTERNAL_VTK_zlib=ON \
   -DFREETYPE_INCLUDE_DIRS="$prefix/include/freetype2" \
   -DFREETYPE_LIBRARY="$prefix/lib/libfreetype.so" \
-  -DVTK_GROUP_ENABLE_Rendering=YES \
+  -DVTK_GROUP_ENABLE_StandAlone=DONT_WANT \
+  -DVTK_GROUP_ENABLE_Rendering=DONT_WANT \
+  -DVTK_GROUP_ENABLE_Parallel=DONT_WANT \
+  -DVTK_GROUP_ENABLE_Imaging=DONT_WANT \
   -DVTK_GROUP_ENABLE_Qt=NO \
   -DVTK_GROUP_ENABLE_Views=NO \
   -DVTK_GROUP_ENABLE_Web=NO \
   -DVTK_GROUP_ENABLE_MPI=NO \
-  -DVTK_GROUP_ENABLE_Imaging=NO \
+  -DVTK_MODULE_ENABLE_VTK_libproj=NO \
   -DVTK_MODULE_ENABLE_VTK_CommonCore=YES \
   -DVTK_MODULE_ENABLE_VTK_CommonDataModel=YES \
   -DVTK_MODULE_ENABLE_VTK_CommonExecutionModel=YES \
@@ -108,7 +113,7 @@ fi
 cmake --build "$build/vtk" --parallel "$jobs"
 cmake --install "$build/vtk"
 
-# Normalizar symlinks versionados de VTK a .so planos y auditar ELF 16 KiB + GLES/EGL
+# Normalizar symlinks versionados de VTK a .so planos, eliminar símbolos de depuración y auditar ELF 16 KiB + GLES/EGL
 python3 - <<PY
 from pathlib import Path
 import shutil
@@ -122,11 +127,13 @@ for p in sorted(lib_dir.glob("libvtk*.so.*")):
     p.unlink()
 PY
 
+mapfile -t vtk_libs < <(find "$prefix/lib" -maxdepth 1 -name 'libvtk*.so' -type f | sort)
+(( ${#vtk_libs[@]} > 0 )) || { echo "No se instalaron libvtk*.so" >&2; exit 1; }
+"$STRIP" --strip-unneeded "${vtk_libs[@]}"
+
 vtk_gl="$(find "$prefix/lib" -maxdepth 1 -name 'libvtkRenderingOpenGL2*.so' | head -n 1)"
 test -s "$vtk_gl" || { echo "Falta libvtkRenderingOpenGL2*.so" >&2; exit 1; }
 "$READELF" -d "$vtk_gl" | grep -E 'libGLESv2|libGLESv3' >/dev/null || { echo "VTK no enlaza GLES" >&2; exit 1; }
 "$READELF" -d "$vtk_gl" | grep -E 'libGL\.so|libX11' >/dev/null && { echo "VTK enlaza OpenGL/X11 de escritorio" >&2; exit 1; } || true
 
-mapfile -t vtk_libs < <(find "$prefix/lib" -maxdepth 1 -name 'libvtk*.so' -type f | sort)
-(( ${#vtk_libs[@]} > 0 )) || { echo "No se instalaron libvtk*.so" >&2; exit 1; }
 bash "$tools_dir/check-elf.sh" "$abi" "${vtk_libs[@]}"

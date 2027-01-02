@@ -86,7 +86,7 @@ case "$cmd" in
   save-host)
     need_zstd
     items=()
-    for d in host/py311 host/gcc16 bionic; do
+    for d in host/py311 host/gcc16 host/vtk-tools bionic; do
       [[ -d "$work/$d" ]] && items+=("$d")
     done
     (( ${#items[@]} > 0 )) || { echo "No hay host/ ni bionic/ en $work" >&2; exit 1; }

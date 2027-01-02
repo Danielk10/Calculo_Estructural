@@ -8,8 +8,16 @@ source "$(dirname "$0")/android.sh" "$@"
 draw_bin="$prefix/bin/DRAWEXE"
 test -x "$draw_bin" || { echo "Falta $draw_bin" >&2; exit 1; }
 
-# Comprobar que DRAWEXE y libTKDraw.so no enlazan libtk ni libX11
-for f in "$draw_bin" "$prefix/lib/libTKDraw.so" "$prefix/lib/libTKTopTest.so" "$prefix/lib/libTKXSDRAW.so"; do
+# Comprobar que DRAWEXE y toolkits clave (incluidos GLTF y VTK) no enlazan libtk ni libX11
+for f in "$draw_bin" \
+         "$prefix/lib/libTKDraw.so" \
+         "$prefix/lib/libTKTopTest.so" \
+         "$prefix/lib/libTKXSDRAW.so" \
+         "$prefix/lib/libTKDEGLTF.so" \
+         "$prefix/lib/libTKXSDRAWGLTF.so" \
+         "$prefix/lib/libTKIVtk.so" \
+         "$prefix/lib/libTKIVtkDraw.so"; do
+  test -s "$f" || { echo "Falta $f" >&2; exit 1; }
   bash "$tools_dir/check-elf.sh" "$abi" "$f"
   if "$READELF" -d "$f" | grep -E 'libtk|libX11|libxcb|libXft|libfontconfig' >/dev/null; then
     echo "ERROR: $f enlaza Tk/X11 prohibido" >&2
@@ -43,6 +51,7 @@ test -n "$draw_res" || { echo "No se encontró DrawPlugin en $prefix" >&2; exit 
 
 cat > "$tmp/test_draw.tcl" <<EOF
 pload ALL
+pload VIS
 box b1 10 10 10
 box b2 2 2 2 6 6 6
 bcut b_cut b1 b2
@@ -58,7 +67,7 @@ puts "DRAW_IGES_SEW_OK"
 exit
 EOF
 
-echo "=== [$abi] DRAWEXE -b headless (OCCT 8.0.2 sin Tk/X11) ==="
+echo "=== [$abi] DRAWEXE -b headless (OCCT 8.0.2 completo + GLTF + VTK sin Tk/X11) ==="
 env \
   CASROOT="$prefix/share/opencascade" \
   CSF_OCCTResourcePath="$(dirname "$draw_res")" \
@@ -69,6 +78,10 @@ env \
   TCL_LIBRARY="$prefix/lib/tcl8.6" \
   bash "$tools_dir/run-android.sh" "$abi" "$draw_bin" -b -f "$tmp/test_draw.tcl" 2>&1 | tee "$tmp/draw.out"
 
+if grep -E "Cannot load plugin|dlopen failed|cannot locate symbol" "$tmp/draw.out" >/dev/null; then
+  echo "ERROR: Falló carga de plugin OCCT/GLTF/VTK en DRAWEXE" >&2
+  exit 1
+fi
 grep -F "DRAW_BREP_OK" "$tmp/draw.out" >/dev/null
 grep -F "DRAW_IGES_SEW_OK" "$tmp/draw.out" >/dev/null
 test -s "$tmp/cut.brep"
