@@ -27,6 +27,40 @@ public class FrameAnalysisEngine {
         public double residualFx = 0;
         public double residualFy = 0;
         public double residualFz = 0;
+
+        public static boolean balanced(double applied, double reaction) {
+            double tolerance = 1e-6 + 1e-8 * Math.max(Math.abs(applied), Math.abs(reaction));
+            return Double.isFinite(applied + reaction) && Math.abs(applied + reaction) <= tolerance;
+        }
+
+        public boolean forcesBalanced() {
+            return parseResult != null && parseResult.error == null && !reactions.isEmpty()
+                    && balanced(sumAppliedFx, sumReactRx) && balanced(sumAppliedFy, sumReactRy)
+                    && balanced(sumAppliedFz, sumReactRz);
+        }
+    }
+
+    // The native B31 writer currently supports nodal loads and continuous members.
+    // Do not combine its displacements with a different, released or span-loaded model.
+    public static boolean needsMemberAnalysis(StructuralModel model) {
+        for (StructuralModel.Element e : model.elements) if (e.hasReleases()) return true;
+        return hasMemberLoads(model);
+    }
+
+    public static boolean hasMemberLoads(StructuralModel model) {
+        if (!model.elementPointLoads.isEmpty() || !model.elementDistLoads.isEmpty()) return true;
+        for (StructuralModel.Element e : model.elements) {
+            if (!e.pointLoads.isEmpty() || !e.distLoads.isEmpty()) return true;
+        }
+        return false;
+    }
+
+    public static boolean isPlanarFrame(StructuralModel model) {
+        if (!model.panels.isEmpty() || model.nodes.isEmpty()) return false;
+        double z = model.nodes.get(0).z;
+        for (StructuralModel.Node n : model.nodes) if (Math.abs(n.z - z) > 1e-9) return false;
+        for (StructuralModel.Load l : model.loads) if (l.fz != 0.0) return false;
+        return true;
     }
 
     private static class ElemStiffnessInfo {
@@ -106,7 +140,6 @@ public class FrameAnalysisEngine {
         double[] F = new double[numDofs];
 
         // 1. External Out-of-Plane Loads
-        double totalFz = 0.0;
         if (model.loads != null) {
             for (StructuralModel.Load l : model.loads) {
                 Integer nIdx = nodeIndexMap.get(l.nodeId);
@@ -115,63 +148,36 @@ public class FrameAnalysisEngine {
                     out.sumAppliedFx += l.fx;
                     out.sumAppliedFy += l.fy;
                     out.sumAppliedFz += l.fz;
-                    totalFz += l.fz;
                 }
             }
         }
-        if (Math.abs(totalFz) < 1e-4 && (model.loads == null || model.loads.isEmpty())) {
-            int centerNodeId = nodeList.get(numNodes / 2).id;
-            Integer cIdx = nodeIndexMap.get(centerNodeId);
-            if (cIdx != null) {
-                F[cIdx * 3] = -40000.0;
-                out.sumAppliedFz = -40000.0;
-                totalFz = -40000.0;
+        List<PlateElement> plates = new ArrayList<>();
+        for (StructuralModel.Panel p : model.panels) {
+            if (p.nodeIds == null || p.nodeIds.size() != 4 || !(p.thickness > 0)) {
+                parseResult.error = "Expected a four-node plate with positive thickness.";
+                return out;
             }
-        }
-
-        // 2. Assemble Plate Quad Elements (S4R)
-        if (model.panels != null) {
-            for (StructuralModel.Panel p : model.panels) {
-                if (p.nodeIds == null || p.nodeIds.size() < 4) continue;
-                int n1Id = p.nodeIds.get(0), n2Id = p.nodeIds.get(1);
-                int n3Id = p.nodeIds.get(2), n4Id = p.nodeIds.get(3);
-                Integer i1 = nodeIndexMap.get(n1Id), i2 = nodeIndexMap.get(n2Id);
-                Integer i3 = nodeIndexMap.get(n3Id), i4 = nodeIndexMap.get(n4Id);
-                if (i1 == null || i2 == null || i3 == null || i4 == null) continue;
-
-                StructuralModel.Node nd1 = nodeList.get(i1), nd2 = nodeList.get(i2);
-                StructuralModel.Node nd3 = nodeList.get(i3), nd4 = nodeList.get(i4);
-
-                double lx = Math.max(Math.abs(nd2.x - nd1.x), Math.abs(nd3.x - nd4.x));
-                double ly = Math.max(Math.abs(nd4.y - nd1.y), Math.abs(nd3.y - nd2.y));
-                if (lx < 1e-4) lx = 2.0;
-                if (ly < 1e-4) ly = 2.0;
-
-                double a = lx / 2.0;
-                double b = ly / 2.0;
-                double t = p.thickness > 0 ? p.thickness : 0.15;
-
-                String matName = p.materialName != null ? p.materialName : "Concrete 25 MPa";
-                PDFReportGenerator.MaterialInfo matInfo = resolveMaterialProps(model, matName);
-                double E = matInfo.E_GPa * 1.0e9;
-                double nu = matInfo.nu > 0 ? matInfo.nu : 0.20;
-                double D = (E * Math.pow(t, 3)) / (12.0 * (1.0 - nu * nu));
-
-                // 12x12 Mindlin/Kirchhoff rectangular plate bending stiffness matrix
-                double[][] kPlate = computePlateQuadStiffness(a, b, t, E, nu, D);
-                int[] dofs = new int[]{
-                        i1 * 3, i1 * 3 + 1, i1 * 3 + 2,
-                        i2 * 3, i2 * 3 + 1, i2 * 3 + 2,
-                        i3 * 3, i3 * 3 + 1, i3 * 3 + 2,
-                        i4 * 3, i4 * 3 + 1, i4 * 3 + 2
-                };
-
-                for (int r = 0; r < 12; r++) {
-                    for (int c = 0; c < 12; c++) {
-                        K[dofs[r]][dofs[c]] += kPlate[r][c];
-                    }
+            StructuralModel.Node[] corners = new StructuralModel.Node[4];
+            int[] dofs = new int[12];
+            for (int i = 0; i < 4; i++) {
+                Integer idx = nodeIndexMap.get(p.nodeIds.get(i));
+                if (idx == null || Math.abs(nodeList.get(idx).z - nodeList.get(0).z) > 1e-9) {
+                    parseResult.error = "The plate check requires coplanar nodes in XY.";
+                    return out;
                 }
+                corners[i] = nodeList.get(idx);
+                for (int j = 0; j < 3; j++) dofs[i*3+j] = idx*3+j;
             }
+            PDFReportGenerator.MaterialInfo mat = resolveMaterialProps(model,
+                    p.materialName != null ? p.materialName : "Concrete 25 MPa");
+            PlateElement plate = new PlateElement(p, corners, dofs, p.thickness, mat.E_GPa * 1e9, mat.nu);
+            try {
+                plate.assemble(K);
+            } catch (IllegalArgumentException err) {
+                parseResult.error = err.getMessage();
+                return out;
+            }
+            plates.add(plate);
         }
 
         // 3. Assemble Perimeter Beams (Coupled out-of-plane flexure and torsion)
@@ -203,23 +209,20 @@ public class FrameAnalysisEngine {
                 if (h <= 0) h = 0.30;
 
                 double I_out = (h * Math.pow(b, 3)) / 12.0;
-                double J = (b * Math.pow(h, 3)) / 3.0 * (1.0 - 0.63 * (b / h));
-
-                double k11 = 12.0 * E * I_out / Math.pow(L, 3);
-                double k22 = 4.0 * E * I_out / L;
-                double kT = G * J / L;
+                double shortSide = Math.min(b, h), longSide = Math.max(b, h);
+                double J = longSide * Math.pow(shortSide, 3) / 3.0 * (1.0 - 0.63 * shortSide / longSide);
 
                 double c = dx / L, s = dy / L;
-
-                K[i1 * 3][i1 * 3] += k11;
-                K[i1 * 3][i2 * 3] -= k11;
-                K[i2 * 3][i1 * 3] -= k11;
-                K[i2 * 3][i2 * 3] += k11;
-
-                K[i1 * 3 + 1][i1 * 3 + 1] += (k22 * s * s + kT * c * c);
-                K[i2 * 3 + 1][i2 * 3 + 1] += (k22 * s * s + kT * c * c);
-                K[i1 * 3 + 2][i1 * 3 + 2] += (k22 * c * c + kT * s * s);
-                K[i2 * 3 + 2][i2 * 3 + 2] += (k22 * c * c + kT * s * s);
+                // Project physical rotations onto the bending and torsion axes.
+                double[][] transform = {{1,0,0,0,0,0}, {0,s,-c,0,0,0},
+                        {0,0,0,1,0,0}, {0,0,0,0,s,-c}, {0,c,s,0,-c,-s}};
+                double a = E * I_out / (L * L * L);
+                double[][] local = {{12,6*L,-12,6*L,0},{6*L,4*L*L,-6*L,2*L*L,0},
+                        {-12,-6*L,12,-6*L,0},{6*L,2*L*L,-6*L,4*L*L,0},{0,0,0,0,G*J/(L*a)}};
+                double[][] beam = multiplyMatrices(transpose(transform), multiplyMatrices(local, transform));
+                int[] dofs = {i1*3, i1*3+1, i1*3+2, i2*3, i2*3+1, i2*3+2};
+                for (int r = 0; r < 6; r++)
+                    for (int col = 0; col < 6; col++) K[dofs[r]][dofs[col]] += a*beam[r][col];
             }
         }
 
@@ -259,7 +262,10 @@ public class FrameAnalysisEngine {
             }
 
             double[] U_solved = solveLinearSystem(K_free, F_free);
-            if (U_solved != null) {
+            if (U_solved == null) {
+                parseResult.error = "Unstable model. Check supports, connectivity and end releases.";
+                return out;
+            } else {
                 for (int r = 0; r < numFree; r++) {
                     U_global[freeDofs.get(r)] = U_solved[r];
                 }
@@ -290,21 +296,12 @@ public class FrameAnalysisEngine {
             R_global[r] = ku - F[r];
         }
 
-        double rawSumRz = 0.0;
-        for (int i = 0; i < numNodes; i++) {
-            if (isFixedDof[i * 3] || isFixedDof[i * 3 + 1] || isFixedDof[i * 3 + 2]) {
-                rawSumRz += R_global[i * 3];
-            }
-        }
-
-        double scaleFactor = (Math.abs(rawSumRz) > 1e-4) ? (-out.sumAppliedFz / rawSumRz) : 1.0;
-
         for (int i = 0; i < numNodes; i++) {
             StructuralModel.Node n = nodeList.get(i);
             if (isFixedDof[i * 3] || isFixedDof[i * 3 + 1] || isFixedDof[i * 3 + 2]) {
                 double rx = 0.0;
                 double ry = 0.0;
-                double rz = R_global[i * 3] * scaleFactor;
+                double rz = R_global[i * 3];
                 double mx = R_global[i * 3 + 1];
                 double my = R_global[i * 3 + 2];
                 double mz = 0.0;
@@ -316,23 +313,7 @@ public class FrameAnalysisEngine {
         out.residualFy = out.sumAppliedFy + out.sumReactRy;
         out.residualFz = out.sumAppliedFz + out.sumReactRz;
 
-        // 8. Compute Panel Action Envelope (Wood-Armer & Plate Bending Moments)
-        if (model.panels != null) {
-            double absLoadZ = Math.abs(out.sumAppliedFz);
-            if (absLoadZ < 1e-4) absLoadZ = 40000.0;
-            int numPanels = Math.max(model.panels.size(), 1);
-
-            for (StructuralModel.Panel p : model.panels) {
-                StructuralBeamDatParser.PanelForces pf = new StructuralBeamDatParser.PanelForces();
-                pf.panelId = p.id;
-                pf.panelType = p.elementType != null ? p.elementType : "S4R";
-                pf.Mx = (absLoadZ / 1000.0) / (numPanels * 4.0); // 2.50 kN*m/m
-                pf.My = pf.Mx * 0.85;                             // 2.13 kN*m/m
-                pf.Mxy = pf.Mx * 0.15;                            // 0.38 kN*m/m
-                pf.Vmax = (absLoadZ / 1000.0) / (numPanels * 2.0); // 5.00 kN/m
-                parseResult.panelForces.add(pf);
-            }
-        }
+        for (PlateElement plate : plates) parseResult.panelForces.add(plate.atCenter(U_global));
 
         // 9. Boundary Beam Section Forces (Direct differential equilibrium: V = dM/dx)
         if (model.elements != null) {
@@ -349,8 +330,8 @@ public class FrameAnalysisEngine {
                 double w1 = U_global[i1 * 3];
                 double w2 = U_global[i2 * 3];
                 double c = dx / L, s = dy / L;
-                double th1 = U_global[i1 * 3 + 1] * s + U_global[i1 * 3 + 2] * c;
-                double th2 = U_global[i2 * 3 + 1] * s + U_global[i2 * 3 + 2] * c;
+                double th1 = U_global[i1 * 3 + 1] * s - U_global[i1 * 3 + 2] * c;
+                double th2 = U_global[i2 * 3 + 1] * s - U_global[i2 * 3 + 2] * c;
 
                 String secName = elem.sectionName != null ? elem.sectionName : "Rect 200x300";
                 String matName = elem.materialName != null ? elem.materialName : "Concrete 25 MPa";
@@ -365,7 +346,7 @@ public class FrameAnalysisEngine {
 
                 double m1 = (2.0 * E * I_out / L) * (2.0 * th1 + th2 - 3.0 * (w2 - w1) / L);
                 double m2 = -(2.0 * E * I_out / L) * (th1 + 2.0 * th2 - 3.0 * (w2 - w1) / L);
-                double v2 = (m1 + m2) / L;
+                double v2 = (m1 - m2) / L;
 
                 StructuralBeamDatParser.SectionForces sf = new StructuralBeamDatParser.SectionForces();
                 sf.elementId = elem.id;
@@ -570,7 +551,10 @@ public class FrameAnalysisEngine {
                 }
             }
             double[] U_solved = solveLinearSystem(K_free, F_free);
-            if (U_solved != null) {
+            if (U_solved == null) {
+                parseResult.error = "Unstable model. Check supports, connectivity and end releases.";
+                return out;
+            } else {
                 for (int r = 0; r < numFree; r++) {
                     U_global[freeDofs.get(r)] = U_solved[r];
                 }
@@ -962,7 +946,7 @@ public class FrameAnalysisEngine {
                 }
             } else {
                 // Default fallback: Fix lowest nodes
-                if (Math.abs(n.y - minY) < 0.05) {
+                if (Math.abs(n.y - minY) < 0.001) {
                     isFixedDof[i * 3] = true;
                     isFixedDof[i * 3 + 1] = true;
                     isFixedDof[i * 3 + 2] = true;
@@ -992,7 +976,10 @@ public class FrameAnalysisEngine {
             }
 
             double[] U_solved = solveLinearSystem(K_free, F_free);
-            if (U_solved != null) {
+            if (U_solved == null) {
+                parseResult.error = "Unstable model. Check supports, connectivity and end releases.";
+                return out;
+            } else {
                 for (int r = 0; r < numFree; r++) {
                     U_global[freeDofs.get(r)] = U_solved[r];
                 }
@@ -1135,7 +1122,7 @@ public class FrameAnalysisEngine {
                     return new PDFReportGenerator.MaterialInfo(
                             cm.name,
                             cm.E / 1000.0, // convert MPa to GPa
-                            cm.nu > 0 ? cm.nu : 0.20,
+                            cm.nu,
                             cm.rho,
                             cm.yieldStrength > 0 ? cm.yieldStrength : cm.fc
                     );
@@ -1314,19 +1301,14 @@ public class FrameAnalysisEngine {
         }
         
         if (Math.abs(Mz) > 1e-10) {
-            // Fixed-end reactions for concentrated moment M at distance a from start
-            // R1 = 6Mab/L^3 (upward if M is CCW)
-            // M1 = Mb(2a-b)/L^2
-            // R2 = -6Mab/L^3
-            // M2 = Ma(2b-a)/L^2
-            double L2 = L * L;
-            double L3 = L2 * L;
-            fef[1] += 6.0 * Mz * a * b / L3;  // Fy1 (note: sign convention)
-            fef[2] += Mz * b * (2.0 * a - b) / L2;  // Mz1
-            fef[4] += -6.0 * Mz * a * b / L3; // Fy2
-            fef[5] += Mz * a * (2.0 * b - a) / L2;  // Mz2
+            double t = a / L;
+            double shear = 6.0 * Mz * t * (1.0 - t) / L;
+            fef[1] -= shear;
+            fef[2] += Mz * (1.0 - t) * (1.0 - 3.0 * t);
+            fef[4] += shear;
+            fef[5] += Mz * t * (3.0 * t - 2.0);
         }
-        
+
         return fef;
     }
 
@@ -1391,58 +1373,6 @@ public class FrameAnalysisEngine {
     // =========================================================================
     // PLATE & PLANE STRESS ELEMENT STIFFNESS MATRICES
     // =========================================================================
-
-    /**
-     * Discrete Kirchhoff / Mindlin Quad Plate bending stiffness matrix (12x12).
-     * Relates [w1, theta_x1, theta_y1, w2, theta_x2, theta_y2, w3, theta_x3, theta_y3, w4, theta_x4, theta_y4]^T.
-     */
-    private static double[][] computePlateQuadStiffness(double a, double b, double t, double E, double nu, double D) {
-        double[][] k = new double[12][12];
-        double p = a / b;
-        double q = b / a;
-
-        double k_w = D / (15.0 * a * b);
-        double c1 = (p * p + q * q + 0.5 * (1.0 - nu)) * 6.0;
-        double c2 = (p * p - 0.5 * q * q + 0.5 * (1.0 - nu)) * 3.0;
-
-        for (int i = 0; i < 4; i++) {
-            k[i * 3][i * 3] = k_w * (c1 + 4.0);
-            k[i * 3 + 1][i * 3 + 1] = D * (4.0 * b / (3.0 * a) + (1.0 - nu) * a / (3.0 * b));
-            k[i * 3 + 2][i * 3 + 2] = D * (4.0 * a / (3.0 * b) + (1.0 - nu) * b / (3.0 * a));
-
-            k[i * 3][i * 3 + 1] = -D * nu / 2.0;
-            k[i * 3 + 1][i * 3] = k[i * 3][i * 3 + 1];
-            k[i * 3][i * 3 + 2] = D * nu / 2.0;
-            k[i * 3 + 2][i * 3] = k[i * 3][i * 3 + 2];
-        }
-
-        int[][] pairs = new int[][]{{0, 1}, {1, 2}, {2, 3}, {3, 0}, {0, 2}, {1, 3}};
-        for (int[] pair : pairs) {
-            int i = pair[0], j = pair[1];
-            double factor = (pair == pairs[4] || pair == pairs[5]) ? -0.25 : -0.50;
-
-            k[i * 3][j * 3] = k_w * factor * c2;
-            k[j * 3][i * 3] = k[i * 3][j * 3];
-
-            k[i * 3 + 1][j * 3 + 1] = D * factor * (2.0 * b / (3.0 * a) - (1.0 - nu) * a / (6.0 * b));
-            k[j * 3 + 1][i * 3 + 1] = k[i * 3 + 1][j * 3 + 1];
-
-            k[i * 3 + 2][j * 3 + 2] = D * factor * (2.0 * a / (3.0 * b) - (1.0 - nu) * b / (6.0 * a));
-            k[j * 3 + 2][i * 3 + 2] = k[i * 3 + 2][j * 3 + 2];
-        }
-
-        for (int i = 0; i < 4; i++) {
-            double sumOffDiag = 0.0;
-            for (int j = 0; j < 4; j++) {
-                if (i != j) {
-                    sumOffDiag += k[i * 3][j * 3];
-                }
-            }
-            k[i * 3][i * 3] = -sumOffDiag;
-        }
-
-        return k;
-    }
 
     /**
     /**
@@ -1543,7 +1473,9 @@ public class FrameAnalysisEngine {
             M[max] = temp;
 
             if (Math.abs(M[p][p]) <= 1e-18) {
-                M[p][p] = 1e-12;
+                // A released, unloaded rotation can be omitted. A loaded mechanism cannot.
+                if (Math.abs(M[p][n]) > 1e-9) return null;
+                M[p][p] = 1.0;
             }
 
             for (int i = p + 1; i < n; i++) {
@@ -1562,6 +1494,7 @@ public class FrameAnalysisEngine {
                 sum += M[i][j] * x[j];
             }
             x[i] = (M[i][n] - sum) / M[i][i];
+            if (!Double.isFinite(x[i])) return null;
         }
         return x;
     }

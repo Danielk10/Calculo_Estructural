@@ -36,6 +36,7 @@ struct BoundaryCondition {
 struct Load {
     int nodeId;
     double fx, fy, fz;
+    double mz = 0.0; // N m, global rotation about Z (CalculiX DOF 6)
 };
 
 struct Section {

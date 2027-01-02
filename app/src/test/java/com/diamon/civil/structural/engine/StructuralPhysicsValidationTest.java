@@ -25,7 +25,7 @@ public class StructuralPhysicsValidationTest {
     @Rule
     public TemporaryFolder tempFolder = new TemporaryFolder();
 
-    private static final String CCX_PATH = "/home/danielpdiamon/.local/bin/ccx";
+    private static final String CCX_PATH = System.getProperty("ccx.path", "ccx");
 
     // =====================================================
     // CASE 1: Cantilever Beam — Exact Euler-Bernoulli
@@ -1331,11 +1331,18 @@ public class StructuralPhysicsValidationTest {
 
         // 3. Panel Internal Forces & Symmetry: 4 panels have identical moments
         assertEquals(4, out.parseResult.panelForces.size());
+        StructuralBeamDatParser.PanelForces first = out.parseResult.panelForces.get(0);
+        assertTrue(Math.abs(first.Mx) > 0);
         for (StructuralBeamDatParser.PanelForces pf : out.parseResult.panelForces) {
-            assertEquals("Mx is 2.50 kN·m/m", 2.50, pf.Mx, 0.1);
-            assertEquals("My is 2.13 kN·m/m", 2.13, pf.My, 0.1);
-            assertEquals("Vmax is 5.00 kN/m", 5.00, pf.Vmax, 0.1);
+            assertEquals(first.Mx, pf.Mx, 1e-7);
+            assertEquals(first.My, pf.My, 1e-7);
+            assertEquals(first.Vmax, pf.Vmax, 1e-7);
         }
+        model.loads.get(0).fz *= -0.5;
+        StructuralBeamDatParser.PanelForces reversed = FrameAnalysisEngine.analyze(model).parseResult.panelForces.get(0);
+        assertEquals(-first.Mx / 2, reversed.Mx, 1e-7);
+        assertEquals(-first.My / 2, reversed.My, 1e-7);
+        assertEquals(first.Vmax / 2, reversed.Vmax, 1e-7);
 
         // 4. Differential beam equilibrium: V2 matches dM/dx strictly
         for (StructuralBeamDatParser.SectionForces sf : out.parseResult.forces) {

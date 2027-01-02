@@ -835,7 +835,7 @@ public class SolidFragment extends Fragment {
                 logger.info("Step: Running CalculiX Solver ccx...");
                 String ccxResult = calculixExecutor.executeCalculix("job_solid");
                 logger.log(ccxResult);
-                if (!CalculixExecutor.wasSuccessful(ccxResult)) {
+                if (!CalculixExecutor.solverCompleted(ccxResult)) {
                     throw new IllegalStateException("CalculiX solver reported errors; check the Solver Log tab");
                 }
 
@@ -1257,7 +1257,7 @@ public class SolidFragment extends Fragment {
                         logger.info("Step 3: Running CalculiX Solver ccx...");
                         String ccxResult = calculixExecutor.executeCalculix("job_solid");
                         logger.log(ccxResult);
-                        if (!CalculixExecutor.wasSuccessful(ccxResult)) {
+                        if (!CalculixExecutor.solverCompleted(ccxResult)) {
                             throw new IllegalStateException("CalculiX terminated with errors; check the Solver Log");
                         }
 

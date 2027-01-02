@@ -79,6 +79,8 @@ public class StructuralBeamDatParser {
         public double maxAbsM3 = 0;
         public double maxDisp = 0;
         public String error = null;
+        public boolean fromCalculix;
+        public boolean supplementalForces;
 
         public ParseResult(List<SectionForces> forces) {
             this.forces = forces;
@@ -113,6 +115,7 @@ public class StructuralBeamDatParser {
     public ParseResult parse(File datFile) {
         List<SectionForces> results = new ArrayList<>();
         ParseResult r = new ParseResult(results);
+        r.fromCalculix = true;
 
         if (!datFile.exists()) {
             r.error = "File not found: " + datFile.getName();
@@ -129,7 +132,7 @@ public class StructuralBeamDatParser {
                 String trimmed = line.trim();
 
                 // Detect block headers — any new header terminates the previous block
-                String lower = trimmed.toLowerCase();
+                String lower = trimmed.toLowerCase(java.util.Locale.US);
                 if (lower.contains("section forces") && lower.contains("moment")) {
                     inSectionBlock = true;
                     inDispBlock = false;
@@ -138,6 +141,9 @@ public class StructuralBeamDatParser {
                 }
 
                 if (lower.contains("displacements (vx,vy,vz)")) {
+                    // A static report describes one increment, never an envelope over time.
+                    r.displacements.clear();
+                    r.maxDisp = 0;
                     inDispBlock = true;
                     inSectionBlock = false;
                     dataStarted = false;
@@ -203,12 +209,14 @@ public class StructuralBeamDatParser {
                             nd.uy = parseScientific(parts[2]);
                             nd.uz = parseScientific(parts[3]);
                             
-                            double mag = Math.sqrt(nd.ux*nd.ux + nd.uy*nd.uy + nd.uz*nd.uz);
+                            double mag = Math.hypot(Math.hypot(nd.ux, nd.uy), nd.uz);
+                            if (!Double.isFinite(mag)) throw new NumberFormatException();
                             r.maxDisp = Math.max(r.maxDisp, mag);
                             r.displacements.add(nd);
                             dataStarted = true;
                         } catch (NumberFormatException e) {
-                            logW("Parsing error disp block: " + line);
+                            r.error = "Invalid CalculiX displacement at " + parts[0];
+                            return r;
                         }
                     }
                 }

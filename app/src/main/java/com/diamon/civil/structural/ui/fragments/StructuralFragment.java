@@ -12,6 +12,7 @@ import com.diamon.civil.R;
 import com.diamon.civil.ads.NativeAdHelper;
 import com.diamon.civil.databinding.FragmentStructuralBinding;
 import com.diamon.civil.structural.engine.CalculixExecutor;
+import com.diamon.civil.structural.engine.FrameAnalysisEngine;
 import com.diamon.civil.structural.engine.StructuralBeamDatParser;
 import com.diamon.civil.structural.engine.NativeFeaCore;
 import com.diamon.civil.structural.engine.StructuralModel;
@@ -1116,6 +1117,7 @@ public class StructuralFragment extends Fragment {
      */
     public String buildReactionsReportString(StructuralModel model, com.diamon.civil.structural.engine.FrameAnalysisEngine.AnalysisOutput engineOutput) {
         if (model == null || engineOutput == null) return "";
+        if (engineOutput.parseResult.error != null) return engineOutput.parseResult.error;
 
         StringBuilder report = new StringBuilder();
         report.append("═══════════════════════════════════════════════════════\n");
@@ -1134,8 +1136,15 @@ public class StructuralFragment extends Fragment {
             }
         }
 
+        if (model.panels.isEmpty() && !FrameAnalysisEngine.isPlanarFrame(model)) {
+            return "Direct stiffness reactions are unavailable for 3D frames.";
+        }
+        if (engineOutput.parseResult.error != null || engineOutput.reactions.isEmpty()) {
+            return "Direct stiffness reactions are unavailable for this model.";
+        }
+
         // Reactions table
-        report.append("\n── Support Reaction Forces (6-DOF Spatial Matrix) ──\n");
+        report.append("\n── Support Reaction Forces (direct stiffness model) ──\n");
         report.append(String.format(java.util.Locale.US, "%-8s %-10s %-10s %-10s %-10s %-10s %-10s\n",
                 "Node", "Rx (kN)", "Ry (kN)", "Rz (kN)", "Mx (kN·m)", "My (kN·m)", "Mz (kN·m)"));
         report.append("───────────────────────────────────────────────────────────────────────────\n");
@@ -1154,12 +1163,11 @@ public class StructuralFragment extends Fragment {
         }
 
         // Equilibrium check
-        report.append("\n── Global Equilibrium Verification ──\n");
+        report.append("\n── Translational Force Balance ──\n");
         report.append(String.format(java.util.Locale.US, "ΣFx Applied = %10.3f kN | ΣRx Reacted = %10.3f kN | Residual = %.6f kN\n", engineOutput.sumAppliedFx / 1000.0, engineOutput.sumReactRx / 1000.0, engineOutput.residualFx / 1000.0));
         report.append(String.format(java.util.Locale.US, "ΣFy Applied = %10.3f kN | ΣRy Reacted = %10.3f kN | Residual = %.6f kN\n", engineOutput.sumAppliedFy / 1000.0, engineOutput.sumReactRy / 1000.0, engineOutput.residualFy / 1000.0));
         report.append(String.format(java.util.Locale.US, "ΣFz Applied = %10.3f kN | ΣRz Reacted = %10.3f kN | Residual = %.6f kN\n", engineOutput.sumAppliedFz / 1000.0, engineOutput.sumReactRz / 1000.0, engineOutput.residualFz / 1000.0));
-        boolean equilibrium = Math.abs(engineOutput.residualFx) < 1.0 && Math.abs(engineOutput.residualFy) < 1.0 && Math.abs(engineOutput.residualFz) < 1.0;
-        report.append(String.format(java.util.Locale.US, "Status: %s\n", equilibrium ? "✅ EQUILIBRIUM VERIFIED" : "⚠️ EQUILIBRIUM NOT SATISFIED"));
+        report.append(engineOutput.forcesBalanced() ? "Force balance within tolerance\n" : "Check force residuals\n");
 
         // Element releases summary
         report.append("\n── Member End Releases ──\n");
@@ -1322,6 +1330,7 @@ public class StructuralFragment extends Fragment {
             ((com.diamon.civil.core.ui.MainActivity) hostActivity).maybeShowInterstitial();
         }
 
+        currentResult = null;
         binding.pbStructural.setVisibility(View.VISIBLE);
         binding.btnSolveStructural.setEnabled(false);
         binding.btnSolveStructural.setText(R.string.btn_solving_fea);
@@ -1349,55 +1358,55 @@ public class StructuralFragment extends Fragment {
             NativeFeaCore core = new NativeFeaCore();
             long modelPtr = 0;
             try {
-                modelPtr = core.createModel();
                 StructuralModel model = uiModel;
                 validateModel(model);
+                boolean memberAnalysis = FrameAnalysisEngine.needsMemberAnalysis(model);
+                if (memberAnalysis && !FrameAnalysisEngine.isPlanarFrame(model)) {
+                    throw new IllegalArgumentException("Member loads and releases require an XY frame.");
+                }
                 String jsonModel = modelToJson(model, structureType, matName, secName, loadValue);
-                core.modelFromJson(modelPtr, jsonModel);
-                
-                logger.info("Assembling CalculiX Input INP...");
-                String inpContent = core.modelToInp(modelPtr);
-                File inpFile = new File(workDir, "structural_job.inp");
-                try (java.io.FileOutputStream fos = new java.io.FileOutputStream(inpFile)) {
-                    fos.write(inpContent.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                }
-                
-                logger.info("Executing CalculiX Solver ccx...");
-                if (calculixExecutor == null) {
-                    calculixExecutor = new CalculixExecutor(appContext, workDir);
-                }
-                String result = calculixExecutor.executeCalculix("structural_job");
-                logger.log(result);
-
-                File datFile = new File(workDir, "structural_job.dat");
-                StructuralBeamDatParser.ParseResult parseResult = null;
-                if (datFile.exists()) {
-                    StructuralBeamDatParser.ParseResult datResult = datParser.parse(datFile);
-                    if (datResult != null && datResult.displacements != null && !datResult.displacements.isEmpty()) {
-                        parseResult = datResult;
-                    }
-                }
-
-                // Analyze with FrameAnalysisEngine for direct stiffness verification / fallback
-                com.diamon.civil.structural.engine.FrameAnalysisEngine.AnalysisOutput engineOutput =
-                        com.diamon.civil.structural.engine.FrameAnalysisEngine.analyze(model);
-
-                if (engineOutput != null) {
-                    logger.log(buildReactionsReportString(model, engineOutput));
-                }
-
-                if (parseResult == null || parseResult.displacements == null || parseResult.displacements.isEmpty()) {
-                    parseResult = engineOutput.parseResult;
+                StructuralBeamDatParser.ParseResult parseResult;
+                if (memberAnalysis) {
+                    logger.info("Planar direct stiffness analysis with member loads or releases.");
+                    FrameAnalysisEngine.AnalysisOutput output = FrameAnalysisEngine.analyze(model);
+                    parseResult = output.parseResult;
+                    if (parseResult.error != null) throw new IllegalStateException(parseResult.error);
+                    logger.log(buildReactionsReportString(model, output));
                 } else {
-                    // If CalculiX datResult has displacements but needs supplemental frame member forces or panel forces
-                    if ((parseResult.forces == null || parseResult.forces.isEmpty()) &&
-                            engineOutput.parseResult != null && engineOutput.parseResult.forces != null && !engineOutput.parseResult.forces.isEmpty()) {
-                        parseResult.forces = engineOutput.parseResult.forces;
-                        parseResult.recalculateMaxForces();
+                    modelPtr = core.createModel();
+                    core.modelFromJson(modelPtr, jsonModel);
+                    logger.info("Assembling CalculiX Input INP...");
+                    String inpContent = core.modelToInp(modelPtr);
+                    File inpFile = new File(workDir, "structural_job.inp");
+                    try (java.io.FileOutputStream fos = new java.io.FileOutputStream(inpFile)) {
+                        fos.write(inpContent.getBytes(java.nio.charset.StandardCharsets.UTF_8));
                     }
-                    if ((parseResult.panelForces == null || parseResult.panelForces.isEmpty()) &&
-                            engineOutput.parseResult != null && engineOutput.parseResult.panelForces != null && !engineOutput.parseResult.panelForces.isEmpty()) {
-                        parseResult.panelForces.addAll(engineOutput.parseResult.panelForces);
+                    logger.info("Executing CalculiX Solver ccx...");
+                    if (calculixExecutor == null) {
+                        calculixExecutor = new CalculixExecutor(appContext, workDir);
+                    }
+                    String result = calculixExecutor.executeCalculix("structural_job");
+                    logger.log(result);
+                    if (!CalculixExecutor.solverCompleted(result)) {
+                        throw new IllegalStateException("CalculiX did not finish. Check the solver log.");
+                    }
+                    parseResult = datParser.parse(new File(workDir, "structural_job.dat"));
+                    if (parseResult.error != null || parseResult.displacements.isEmpty()) {
+                        throw new IllegalStateException(parseResult.error != null
+                                ? parseResult.error : "CalculiX returned no nodal displacements.");
+                    }
+                    if (FrameAnalysisEngine.isPlanarFrame(model) || !model.panels.isEmpty()) {
+                        FrameAnalysisEngine.AnalysisOutput check = FrameAnalysisEngine.analyze(model);
+                        if (check.parseResult.error == null) {
+                            logger.info("Supplemental direct stiffness results (independent of CalculiX).");
+                            logger.log(buildReactionsReportString(model, check));
+                            if (parseResult.forces.isEmpty()) {
+                                parseResult.forces = check.parseResult.forces;
+                                parseResult.recalculateMaxForces();
+                                parseResult.supplementalForces = true;
+                            }
+                            parseResult.panelForces.addAll(check.parseResult.panelForces);
+                        } else logger.warn(check.parseResult.error);
                     }
                 }
 
@@ -1614,7 +1623,7 @@ public class StructuralFragment extends Fragment {
         sb.append("],");
         
         // If user hasn't defined loads, apply intelligent default based on structural system:
-        if (model.loads == null || model.loads.isEmpty()) {
+        if ((model.loads == null || model.loads.isEmpty()) && !FrameAnalysisEngine.hasMemberLoads(model)) {
             double minY = Double.MAX_VALUE, maxY = -Double.MAX_VALUE;
             double minX = Double.MAX_VALUE, maxX = -Double.MAX_VALUE;
             for (StructuralModel.Node node : model.nodes) {
@@ -1672,7 +1681,7 @@ public class StructuralFragment extends Fragment {
                 if (freeNode != null) {
                     loadedNodeId = freeNode.id;
                 } else {
-                    loadedNodeId = model.nodes.size() > 0 ? (model.nodes.size() + 1) : 1;
+                    throw new IllegalArgumentException("Select a load node or apply a member load.");
                 }
                 loadFx = 0.0;
                 loadFy = -loadValue;
@@ -1685,7 +1694,7 @@ public class StructuralFragment extends Fragment {
         sb.append("\"loads\": [");
         for (int i=0; i<model.loads.size(); i++) {
             StructuralModel.Load l = model.loads.get(i);
-            sb.append(String.format(java.util.Locale.US, "{\"nodeId\":%d,\"fx\":%f,\"fy\":%f,\"fz\":%f}", l.nodeId, l.fx, l.fy, l.fz));
+            sb.append(String.format(java.util.Locale.US, "{\"nodeId\":%d,\"fx\":%f,\"fy\":%f,\"fz\":%f,\"mz\":%.15g}", l.nodeId, l.fx, l.fy, l.fz, l.mz));
             if (i < model.loads.size() - 1) sb.append(",");
         }
         sb.append("]");

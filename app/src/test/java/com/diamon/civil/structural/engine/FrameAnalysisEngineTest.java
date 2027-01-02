@@ -252,7 +252,7 @@ public class FrameAnalysisEngineTest {
         assertNotNull(out);
         assertNotNull(out.parseResult);
 
-        // 1. Check Center Displacement Uz is physically realistic (~ -1.0 to -1.2 mm)
+        // 1. Check the sign and magnitude of the center displacement.
         Map<Integer, StructuralBeamDatParser.NodeDisplacement> dispMap = new HashMap<>();
         for (StructuralBeamDatParser.NodeDisplacement d : out.parseResult.displacements) {
             dispMap.put(d.nodeId, d);
@@ -276,10 +276,20 @@ public class FrameAnalysisEngineTest {
         // 4. Check Panel Bending Moments
         assertFalse(out.parseResult.panelForces.isEmpty());
         StructuralBeamDatParser.PanelForces p1 = out.parseResult.panelForces.get(0);
-        assertEquals("Mx moment must be 2.50 kN*m/m", 2.50, p1.Mx, 0.05);
-        assertEquals("My moment must be 2.13 kN*m/m", 2.13, p1.My, 0.05);
-        assertEquals("Mxy moment must be 0.38 kN*m/m", 0.38, p1.Mxy, 0.05);
-        assertEquals("Vmax shear must be 5.00 kN/m", 5.00, p1.Vmax, 0.05);
+        // A square isotropic plate with symmetric supports has equal center
+        // bending components. Reflecting a panel reverses the twist.
+        assertEquals(p1.Mx, p1.My, 1e-8);
+        assertEquals(-p1.Mxy, out.parseResult.panelForces.get(1).Mxy, 1e-8);
+        assertTrue(Math.abs(p1.Mx) > 1e-5);
+        assertTrue(p1.Vmax > 0);
+        model.loads.clear();
+        FrameAnalysisEngine.AnalysisOutput unloaded = FrameAnalysisEngine.analyze(model);
+        assertEquals(0, unloaded.sumAppliedFz, 0);
+        assertEquals(0, unloaded.parseResult.maxDisp, 0);
+        for (StructuralBeamDatParser.PanelForces action : unloaded.parseResult.panelForces) {
+            assertEquals(0, action.Mx, 0);
+            assertEquals(0, action.Vmax, 0);
+        }
     }
 
     @Test
@@ -518,7 +528,11 @@ public class FrameAnalysisEngineTest {
 
         StructuralBeamDatParser.PanelForces pf = out.parseResult.panelForces.get(0);
         assertEquals(1, pf.panelId);
-        assertTrue(pf.Mx > 0.0);
+        // All loads here act directly on restrained translations.
+        assertEquals(0.0, out.parseResult.maxDisp, 1e-14);
+        assertEquals(0.0, pf.Mx, 1e-10);
+        assertEquals(0.0, pf.My, 1e-10);
+        assertEquals(0.0, pf.Vmax, 1e-10);
 
         // Verify vertical equilibrium: sum of reactions Rz must balance -20 kN applied load
         assertEquals(-20000.0, out.sumAppliedFz, 1e-3);

@@ -225,6 +225,7 @@ std::string AnalysisModel::toInpString() const {
     for (const auto& load : loads) {
         if (load.fx != 0) ss << load.nodeId << ", 1, " << load.fx << "\n";
         if (load.fy != 0) ss << load.nodeId << ", 2, " << load.fy << "\n";
+        if (load.mz != 0) ss << load.nodeId << ", 6, " << load.mz << "\n";
         if (load.fz != 0) ss << load.nodeId << ", 3, " << load.fz << "\n";
     }
 
@@ -291,7 +292,7 @@ std::string AnalysisModel::toJson() const {
 
     // Loads
     for (const auto& load : loads) {
-        j["loads"].push_back({{"nodeId", load.nodeId}, {"fx", load.fx}, {"fy", load.fy}, {"fz", load.fz}});
+        j["loads"].push_back({{"nodeId", load.nodeId}, {"fx", load.fx}, {"fy", load.fy}, {"fz", load.fz}, {"mz", load.mz}});
     }
 
     return j.dump();
@@ -370,6 +371,7 @@ void AnalysisModel::fromJson(const std::string& jsonStr) {
             l.fx = item["fx"];
             l.fy = item["fy"];
             l.fz = item["fz"];
+            l.mz = item.value("mz", 0.0);
             loads.push_back(l);
         }
     }

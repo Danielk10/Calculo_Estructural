@@ -302,7 +302,12 @@ public class CalculixExecutor {
     }
 
     public static boolean wasSuccessful(String output) {
-        return output != null && output.contains("Exit Code: 0");
+        return output != null && output.trim().endsWith("Exit Code: 0");
+    }
+
+    public static boolean solverCompleted(String output) {
+        return wasSuccessful(output) && !output.contains("*ERROR")
+                && (output.contains("Job finished") || output.contains("Total CalculiX Time:"));
     }
 
     public static void deleteFileThoroughly(File f) {
