@@ -30,6 +30,29 @@ vtk_tools_ver="$vtk_tools_dir/vtkcompiletools-config-version.cmake"
 if [[ -f "$vtk_tools_ver" ]] && grep -q 'PACKAGE_VERSION_UNSUITABLE TRUE' "$vtk_tools_ver"; then
   sed -i '/if(NOT CMAKE_SIZEOF_VOID_P/,/endif()/d' "$vtk_tools_ver"
 fi
+# Propagar --target y --sysroot al comando clang++ -dM -E de VTKCompileTools en compilación cruzada (32-bit/riscv64)
+for vct_cfg in "$src/vtk/CMake/vtkcompiletools-config.cmake.in" "$vtk_tools_dir/vtkcompiletools-config.cmake"; do
+  if [[ -f "$vct_cfg" ]] && ! grep -q 'CMAKE_CXX_COMPILER_TARGET' "$vct_cfg"; then
+    python3 - "$vct_cfg" <<'PY'
+from pathlib import Path
+import sys
+p = Path(sys.argv[1])
+s = p.read_text()
+needle = '    separate_arguments(_compile_tools_flags NATIVE_COMMAND "${CMAKE_CXX_FLAGS}")\n'
+assert needle in s, f"No se encontró separate_arguments en {p}"
+patch = (
+    needle
+    + '    if (CMAKE_SYSROOT)\n'
+    + '      set(_compile_tools_flags "--sysroot=${CMAKE_SYSROOT}" ${_compile_tools_flags})\n'
+    + '    endif ()\n'
+    + '    if (CMAKE_CXX_COMPILER_TARGET)\n'
+    + '      set(_compile_tools_flags "--target=${CMAKE_CXX_COMPILER_TARGET}" ${_compile_tools_flags})\n'
+    + '    endif ()\n'
+)
+p.write_text(s.replace(needle, patch, 1))
+PY
+  fi
+done
 
 # 2. Parches mínimos de compatibilidad Bionic y cross-compile (idempotentes)
 mmapio="$src/vtk/ThirdParty/netcdf/vtknetcdf/libsrc/mmapio.c"
