@@ -5,18 +5,24 @@ source "$(dirname "$0")/android.sh" "$@"
 
 test -s "$prefix/lib/libfreetype.so" || { echo "Falta libfreetype.so; ejecuta freetype.sh primero" >&2; exit 1; }
 
-# 1. Compilar VTKCompileTools nativo del anfitrión Linux (una sola vez en $work/host/vtk-tools)
+# 1. Compilar VTKCompileTools nativo del anfitrión Linux x86_64 (una sola vez en $work/host/vtk-tools)
 host_vtk="$work/host/vtk-tools"
-if [[ ! -f "$host_vtk/lib/cmake/vtkcompiletools-9.7/vtkcompiletools-config.cmake" ]]; then
-  cmake -S "$src/vtk" -B "$work/host/vtk-tools-build" -G Ninja \
-    -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_INSTALL_PREFIX="$host_vtk" \
-    -DVTK_BUILD_COMPILE_TOOLS_ONLY=ON \
-    -DVTK_BUILD_TESTING=OFF
-  cmake --build "$work/host/vtk-tools-build" --parallel "$jobs"
+if [[ ! -x "$host_vtk/bin/vtkWrapHierarchy-9.7" ]] || ! file "$host_vtk/bin/vtkWrapHierarchy-9.7" | grep -q 'x86-64'; then
+  rm -rf "$host_vtk" "$work/host/vtk-tools-build"
+  env -u CC -u CXX -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS -u AR -u RANLIB -u STRIP -u PKG_CONFIG_PATH \
+    cmake -S "$src/vtk" -B "$work/host/vtk-tools-build" -G Ninja \
+      -DCMAKE_C_COMPILER=/usr/bin/cc \
+      -DCMAKE_CXX_COMPILER=/usr/bin/c++ \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_INSTALL_PREFIX="$host_vtk" \
+      -DVTK_BUILD_COMPILE_TOOLS_ONLY=ON \
+      -DVTK_BUILD_TESTING=OFF
+  env -u CC -u CXX -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS \
+    cmake --build "$work/host/vtk-tools-build" --parallel "$jobs"
   cmake --install "$work/host/vtk-tools-build"
   rm -rf "$work/host/vtk-tools-build"
 fi
+file "$host_vtk/bin/vtkWrapHierarchy-9.7" | grep -q 'x86-64' || { echo "vtkWrapHierarchy no es x86-64 host" >&2; exit 1; }
 vtk_tools_dir="$(dirname "$(find "$host_vtk" -name 'vtkcompiletools-config.cmake' | head -n 1)")"
 test -f "$vtk_tools_dir/vtkcompiletools-config.cmake"
 
@@ -48,6 +54,7 @@ vtk_cflags="$flags -O2 -I$compat -I$glue_dir -I$prefix/include -Wno-implicit-fun
 vtk_cxxflags="$flags -O2 -I$compat -I$glue_dir -I$prefix/include -Wno-implicit-function-declaration"
 vtk_ldflags="$ldflags -L$compat -L$prefix/lib -landroid_glue -llog -landroid -lEGL -lGLESv2 -lm"
 
+if [[ ! -f "$build/vtk/build.ninja" || "${CAE_FRESH_BUILD:-0}" == "1" ]]; then
 cmake -S "$src/vtk" -B "$build/vtk" "${cmake_args[@]}" \
   -DVTKCompileTools_DIR="$vtk_tools_dir" \
   -DHAVE_MREMAP:BOOL=ON \
@@ -96,6 +103,7 @@ cmake -S "$src/vtk" -B "$build/vtk" "${cmake_args[@]}" \
   -DVTK_MODULE_ENABLE_VTK_RenderingContext2D=YES \
   -DVTK_MODULE_ENABLE_VTK_ChartsCore=YES \
   -DVTK_MODULE_ENABLE_VTK_InteractionStyle=YES
+fi
 
 cmake --build "$build/vtk" --parallel "$jobs"
 cmake --install "$build/vtk"
