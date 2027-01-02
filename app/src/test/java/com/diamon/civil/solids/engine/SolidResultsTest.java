@@ -67,4 +67,10 @@ public class SolidResultsTest {
         assertEquals("X_MIN -> X_MAX", setup.fixedDesc);
         assertTrue(setup.loadDesc.startsWith("1000.0 N"));
     }
+
+    @Test public void interruptedJobsCannotBeExportedAsComplete() throws Exception {
+        write(".dat", "displacements (vx,vy,vz) for set NALL and time 1\n1 1 2 3\n");
+        assertTrue(SolidResults.pendingJob(temp.getRoot()).createNewFile());
+        assertThrows(IOException.class, () -> SolidResults.read(temp.getRoot()));
+    }
 }

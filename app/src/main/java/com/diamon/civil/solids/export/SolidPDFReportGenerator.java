@@ -313,7 +313,7 @@ public class SolidPDFReportGenerator {
             int count = Math.min(stressList.size(), 8);
 
             ctx.ensureSpace(this, 35f);
-            ctx.canvas.drawText("4. Critical Von Mises Stress Concentrations (Top Elements)", MARGIN_LEFT, ctx.y, subHeaderPaint);
+            ctx.canvas.drawText("4. Highest Von Mises Stresses at Integration Points", MARGIN_LEFT, ctx.y, subHeaderPaint);
             ctx.y += 14f;
 
             String[] stressHeaders = {"Elem ID", "Int. Pt", "S_xx (MPa)", "S_yy (MPa)", "S_zz (MPa)", "Von Mises (MPa)"};
@@ -470,21 +470,11 @@ public class SolidPDFReportGenerator {
     }
 
     private static String formatLoadDescription(String rawComment) {
-        try {
-            int dof = 2;
-            if (rawComment.contains("DOF=1")) dof = 1;
-            else if (rawComment.contains("DOF=3")) dof = 3;
-            String dir = (dof == 1) ? "Horizontal X / Axial DOF 1"
-                       : (dof == 3) ? "Lateral Depth Z / Lateral DOF 3"
-                       : "Vertical Y / Transverse DOF 2";
-            String res = rawComment.replace("DOF=" + dof, "Direction: " + dir);
-            res = res.replaceAll("NODES=(\\d+)", "$1 nodes");
-            return res;
-        } catch (Exception e) {
-            return rawComment;
-        }
+        return rawComment.replace("DOF=1", "X, DOF 1")
+                .replace("DOF=2", "Y, DOF 2")
+                .replace("DOF=3", "Z, DOF 3")
+                .replaceAll("NODES=(\\d+)", "$1 nodes");
     }
-
 
     private float drawTableHeader(PageContext ctx, String[] headers, float[] colWidths) {
         float rowHeight = 15f;
@@ -511,13 +501,13 @@ public class SolidPDFReportGenerator {
             String text = values[i];
             if (text == null) text = "N/A";
             float maxWidth = colWidths[i] - 6f;
-            if (tablePaint.measureText(text) > maxWidth) {
-                while (text.length() > 1 && tablePaint.measureText(text + "…") > maxWidth) {
-                    text = text.substring(0, text.length() - 1);
-                }
-                text += "…";
+            Paint cell = tablePaint;
+            float measured = tablePaint.measureText(text);
+            if (measured > maxWidth) {
+                cell = new Paint(tablePaint);
+                cell.setTextScaleX(maxWidth / measured);
             }
-            ctx.canvas.drawText(text, x + 3f, ctx.y + 1.5f, tablePaint);
+            ctx.canvas.drawText(text, x + 3f, ctx.y + 1.5f, cell);
             x += colWidths[i];
         }
         return ctx.y + rowHeight;

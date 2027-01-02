@@ -13,6 +13,7 @@ import com.diamon.civil.R;
 import com.diamon.civil.ads.NativeAdHelper;
 import com.diamon.civil.databinding.FragmentSolidBinding;
 import com.diamon.civil.structural.engine.CalculixExecutor;
+import com.diamon.civil.solids.engine.SolidResults;
 import com.diamon.civil.solids.engine.GmshRunner;
 import com.diamon.civil.solids.engine.OcctPrimitivesJNI;
 import com.diamon.civil.solids.engine.OcctBooleanJNI;
@@ -695,6 +696,18 @@ public class SolidFragment extends Fragment {
         }
     }
 
+    // An interrupted solver can leave a valid-looking partial DAT. Keep the marker until success.
+    private void solveSolid(File dir) throws java.io.IOException {
+        File marker = SolidResults.pendingJob(dir);
+        if (!marker.createNewFile()) throw new java.io.IOException("Previous solid job has not finished");
+        String output = calculixExecutor.executeCalculix("job_solid");
+        logger.log(output);
+        if (!CalculixExecutor.solverCompleted(output)) {
+            throw new java.io.IOException("CalculiX did not finish. Check the solver log.");
+        }
+        if (!marker.delete()) throw new java.io.IOException("Cannot mark solid job as complete");
+    }
+
     public void exportResults() {
         if (getContext() == null) return;
         final android.content.Context ctx = getContext();
@@ -833,11 +846,7 @@ public class SolidFragment extends Fragment {
                 }
 
                 logger.info("Step: Running CalculiX Solver ccx...");
-                String ccxResult = calculixExecutor.executeCalculix("job_solid");
-                logger.log(ccxResult);
-                if (!CalculixExecutor.solverCompleted(ccxResult)) {
-                    throw new IllegalStateException("CalculiX solver reported errors; check the Solver Log tab");
-                }
+                solveSolid(workDir);
 
                 File frdFile = new File(workDir, "job_solid.frd");
                 if (frdFile.exists() && frdFile.length() > 0) {
@@ -1255,11 +1264,7 @@ public class SolidFragment extends Fragment {
                         com.diamon.civil.solids.engine.SolidInpAssembler.assemble(workDir, "job_solid", finalMaterialName, E, finalNu, finalLoadMagnitude, loadDof, fixedRegion, loadRegion, elemType);
                         
                         logger.info("Step 3: Running CalculiX Solver ccx...");
-                        String ccxResult = calculixExecutor.executeCalculix("job_solid");
-                        logger.log(ccxResult);
-                        if (!CalculixExecutor.solverCompleted(ccxResult)) {
-                            throw new IllegalStateException("CalculiX terminated with errors; check the Solver Log");
-                        }
+                        solveSolid(workDir);
 
                         File frdFile = new File(workDir, "job_solid.frd");
                         if (frdFile.exists() && frdFile.length() > 0) {

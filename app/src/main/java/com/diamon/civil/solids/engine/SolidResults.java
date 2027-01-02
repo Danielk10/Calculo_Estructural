@@ -72,8 +72,13 @@ public final class SolidResults {
         keepPeak(displacements, d);
     }
 
+    public static File pendingJob(File dir) {
+        return new File(dir, "job_solid.pending");
+    }
+
     public static SolidResults read(File dir) throws IOException {
         if (dir == null) throw new IOException("Missing work directory");
+        if (pendingJob(dir).exists()) throw new IOException("Solid analysis did not complete");
         File dat = new File(dir, "job_solid.dat");
         File frd = new File(dir, "job_solid.frd");
         SolidResults result = dat.isFile() ? readDat(dat) : new SolidResults();

@@ -9,6 +9,7 @@ import android.graphics.pdf.PdfDocument;
 import android.util.Log;
 
 import com.diamon.civil.structural.engine.FrameAnalysisEngine;
+import com.diamon.civil.structural.engine.MemberActions;
 import com.diamon.civil.structural.engine.StructuralBeamDatParser;
 import com.diamon.civil.structural.engine.StructuralModel;
 
@@ -23,20 +24,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-/**
- * Comprehensive 10-Page Structural Calculation Report Generator.
- * Fully compliant with standard engineering output conventions and international standards
- * (AISC 360-22, ACI 318-19, ASCE 7-22, Eurocode 2/3, NSR-10).
- *
- * Generated 100% in English with advanced technical data:
- * - 9 Standardized chapters
- * - Expanded geometric, plastic, and torsional section properties (A, I33, I22, S33, S22, Z33, Z22, J, Cw, r33, r22, Av2, Av3)
- * - Multi-station discretized frame member internal force envelopes (0.00L, 0.50L, 1.00L)
- * - Complete AISC 360-22 LRFD/ASD PMM interaction check, moment magnification (B1, B2), LTB (Cb), and slenderness
- * - Global 3D static equilibrium & Newton's 3rd law residual validation
- * - Inter-story lateral drift and serviceability deflection checks
- * - Professional Engineer of Record sign-off block
- */
+/** Static model and numerical results, with the source identified for each quantity. */
 public class PDFReportGenerator {
     private static final String TAG = "PDFReportGenerator";
 
@@ -124,6 +112,9 @@ public class PDFReportGenerator {
         Canvas canvas;
         float y;
         final PDFReportGenerator generator;
+        String[] columnHeaders;
+        float[] columnWidths;
+        PdfDocument.Page headerPage;
 
         PageContext(PdfDocument doc, PDFReportGenerator gen) {
             this.document = doc;
@@ -243,10 +234,10 @@ public class PDFReportGenerator {
             for (StructuralModel.CustomMaterial cm : model.customMaterials) {
                 if (name.equalsIgnoreCase(cm.name)) {
                     double E_GPa = cm.E / 1000.0;
-                    double nu = cm.nu > 0 ? cm.nu : 0.20;
+                    double nu = cm.nu;
                     double G_GPa = E_GPa / (2.0 * (1.0 + nu));
-                    double strength = cm.yieldStrength > 0 ? cm.yieldStrength : (cm.fc > 0 ? cm.fc : 250.0);
-                    return new MaterialInfo(cm.name, "Custom Material", E_GPa, G_GPa, nu, cm.rho, strength, strength * 1.5, 1.2e-5);
+                    double strength = cm.yieldStrength > 0 ? cm.yieldStrength : (cm.fc > 0 ? cm.fc : Double.NaN);
+                    return new MaterialInfo(cm.name, "Custom Material", E_GPa, G_GPa, nu, cm.rho, strength, Double.NaN, 1.2e-5);
                 }
             }
         }
@@ -256,8 +247,10 @@ public class PDFReportGenerator {
     public static MaterialInfo getMaterialProps(String name) {
         if (name == null) name = "Structural Steel A36";
         String lower = name.toLowerCase(Locale.US);
-        if (lower.contains("a572") || lower.contains("gr50") || lower.contains("s355")) {
+        if (lower.contains("a572") || lower.contains("gr50")) {
             return new MaterialInfo(name, "Structural Steel (High Strength)", 200.0, 76.9, 0.30, 7850.0, 345.0, 450.0, 1.2e-5);
+        } else if (lower.contains("s355")) {
+            return new MaterialInfo(name, "Structural Steel S355", 210.0, 80.77, 0.30, 7850.0, 355.0, Double.NaN, 1.2e-5);
         } else if (lower.contains("s275") || lower.contains("a500")) {
             return new MaterialInfo(name, "Structural Steel (Grade S275)", 200.0, 76.9, 0.30, 7850.0, 275.0, 430.0, 1.2e-5);
         } else if (lower.contains("concrete") && (lower.contains("30") || lower.contains("c30"))) {
@@ -312,7 +305,7 @@ public class PDFReportGenerator {
         } else if (upper.contains("150X300") || upper.contains("15X30")) {
             return new SectionInfo(name, "Rectangular Section 150x300", 450.0, 33750.0, 11250.0, 2250.0, 1500.0, 3375.0, 2250.0,
                     22000.0, 0.0, 8.66, 5.00, 375.0, 375.0, 300.0, 150.0, 300.0, 150.0);
-        } else if (upper.contains("300X400") || upper.contains("30X50")) {
+        } else if (upper.contains("300X400") || upper.contains("30X40")) {
             return new SectionInfo(name, "Rectangular Concrete 300x400", 1200.0, 160000.0, 90000.0, 8000.0, 6000.0, 12000.0, 9000.0,
                     143000.0, 0.0, 11.55, 8.66, 1000.0, 1000.0, 400.0, 300.0, 400.0, 300.0);
         } else {
@@ -328,7 +321,7 @@ public class PDFReportGenerator {
                     double Wy_cm3 = (d_mm * Math.pow(b_mm, 2)) / (6.0 * 1000.0);
                     double Wplz = (b_mm * Math.pow(d_mm, 2)) / (4.0 * 1000.0);
                     double Wply = (d_mm * Math.pow(b_mm, 2)) / (4.0 * 1000.0);
-                    double It = (Math.min(b_mm, d_mm) * Math.pow(Math.min(b_mm, d_mm), 3) * (1.0 / 3.0 - 0.21 * (Math.min(b_mm, d_mm) / Math.max(b_mm, d_mm)))) / 10000.0;
+                    double It = (Math.max(b_mm, d_mm) * Math.pow(Math.min(b_mm, d_mm), 3) * (1.0 / 3.0 - 0.21 * (Math.min(b_mm, d_mm) / Math.max(b_mm, d_mm)))) / 10000.0;
                     double rz = Math.sqrt(Iz_cm4 / Math.max(A_cm2, 1e-6));
                     double ry = Math.sqrt(Iy_cm4 / Math.max(A_cm2, 1e-6));
                     double Avz = (5.0 / 6.0) * A_cm2;
@@ -347,72 +340,35 @@ public class PDFReportGenerator {
                                    String projectName, String engineerName, File outputFile) {
         PdfDocument document = new PdfDocument();
         pageNumber = 0;
-        lastOverstressedCount = 0;
-        lastMaxGoverningDC = 0.0;
-        lastMaxDisplacement_mm = 0.0;
-        lastMaxDriftRatioPct = 0.0;
-        lastDeflectionVerify = false;
-        lastDriftExceeds = false;
         PageContext ctx = new PageContext(document, this);
 
         try {
-            // Title & Cover Page
-            drawCoverPage(document, projectName, engineerName);
-
-            // Chapter 1: Structural Design Criteria & Coordinate Systems
+            if (model == null || result == null || result.error != null || result.displacements.isEmpty()) {
+                return false;
+            }
+            drawCoverPage(document, projectName, engineerName, result);
             ctx.newPage();
-            drawChapter1_DesignCriteria(ctx);
-
-            // Chapter 2: Finite Element Model Geometry & Properties
-            if (model != null) {
-                drawChapter2_ModelDefinition(ctx, model);
-            }
-
-            // Chapter 3: External Applied Loading & Load Patterns
-            if (model != null) {
-                drawChapter3_LoadingSchemes(ctx, model);
-            }
-
-            if (result != null && model != null) {
-                // Chapter 4: Global Static Equilibrium & Support Reactions (Newton's 3rd Law)
-                ctx.newPage();
-                drawChapter4_GlobalEquilibrium(ctx, model, result);
-
-                // Chapter 5: Nodal Deformations & Drift Serviceability Verification
-                ctx.newPage();
-                StructuralSystemType sysType = classifyStructure(model);
-                drawChapter5_DeformationsAndDrift(ctx, model, result, sysType);
-
-                // Chapter 6: Discretized Frame Internal Actions Envelope (Multi-Station Forces)
-                ctx.newPage();
-                drawChapter6_InternalActionsEnvelope(ctx, model, result);
-
-                // Chapter 7: AISC 360-22 LRFD / ASD Structural Member Design & Stability Check
-                ctx.newPage();
-                drawChapter7_AiscDesignAndStability(ctx, model, result);
-
-                // Chapter 8: Structural System Specific Mechanics
-                drawChapter8_SystemServiceability(ctx, model, result, sysType);
-
-                // Chapter 9: Executive Engineering Verdict & Professional Sign-Off
-                ctx.newPage();
-                drawChapter9_EngineeringVerdict(ctx, model, result, engineerName);
-            }
-
+            drawScope(ctx, result);
+            drawChapter2_ModelDefinition(ctx, model);
+            drawChapter3_LoadingSchemes(ctx, model);
+            ctx.newPage();
+            drawForceBalance(ctx, model);
+            drawDisplacements(ctx, model, result);
+            ctx.newPage();
+            drawActions(ctx, model, result);
+            drawSummary(ctx, result);
             ctx.finish();
-
-            FileOutputStream fos = new FileOutputStream(outputFile);
-            document.writeTo(fos);
-            fos.close();
-            document.close();
-
+            try (FileOutputStream fos = new FileOutputStream(outputFile)) {
+                document.writeTo(fos);
+            }
             Log.i(TAG, "Professional engineering PDF structural report generated successfully: " + outputFile.getAbsolutePath());
             return true;
 
         } catch (Exception e) {
             Log.e(TAG, "Error generating PDF report: " + e.getMessage(), e);
-            document.close();
             return false;
+        } finally {
+            document.close();
         }
     }
 
@@ -427,7 +383,7 @@ public class PDFReportGenerator {
         Paint subTopPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         subTopPaint.setColor(Color.parseColor("#757575"));
         subTopPaint.setTextSize(7.2f);
-        String codeHeader = "AISC 360-22 LRFD | ACI 318-19 | ASCE 7-22";
+        String codeHeader = "STATIC ANALYSIS";
         float codeWidth = subTopPaint.measureText(codeHeader);
         canvas.drawText(codeHeader, PAGE_WIDTH - MARGIN_RIGHT - codeWidth, 28f, subTopPaint);
         canvas.drawLine(MARGIN_LEFT, 33f, PAGE_WIDTH - MARGIN_RIGHT, 33f, linePaint);
@@ -435,7 +391,7 @@ public class PDFReportGenerator {
         // Bottom Footer Bar
         canvas.drawLine(MARGIN_LEFT, PAGE_HEIGHT - 32f, PAGE_WIDTH - MARGIN_RIGHT, PAGE_HEIGHT - 32f, linePaint);
 
-        String footerLeft = String.format(Locale.US, "Structural Analysis FEA 3D (CalculiX ccx 2.23) | Executive Structural Report | Page %d", pageNumber);
+        String footerLeft = String.format(Locale.US, "Structural Analysis FEA 3D | Calculation report | Page %d", pageNumber);
         canvas.drawText(footerLeft, MARGIN_LEFT, PAGE_HEIGHT - 20f, footerPaint);
 
         String dateStr = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(new Date());
@@ -443,7 +399,7 @@ public class PDFReportGenerator {
         canvas.drawText(dateStr, PAGE_WIDTH - MARGIN_RIGHT - dateWidth, PAGE_HEIGHT - 20f, footerPaint);
     }
 
-    private void drawCoverPage(PdfDocument document, String projectName, String engineerName) {
+    private void drawCoverPage(PdfDocument document, String projectName, String engineerName, StructuralBeamDatParser.ParseResult result) {
         PdfDocument.PageInfo pageInfo = new PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, ++pageNumber).create();
         PdfDocument.Page page = document.startPage(pageInfo);
         Canvas canvas = page.getCanvas();
@@ -453,7 +409,7 @@ public class PDFReportGenerator {
         Paint bigTitle = new Paint(titlePaint);
         bigTitle.setTextSize(18.5f);
         bigTitle.setColor(Color.parseColor("#0D1B2A"));
-        String title = "STRUCTURAL CALCULATION & DESIGN REPORT";
+        String title = "STRUCTURAL CALCULATION REPORT";
         float titleWidth = bigTitle.measureText(title);
         canvas.drawText(title, (PAGE_WIDTH - titleWidth) / 2f, y, bigTitle);
         y += 8f;
@@ -467,21 +423,19 @@ public class PDFReportGenerator {
         Paint subTitle = new Paint(headerPaint);
         subTitle.setTextSize(10.5f);
         subTitle.setColor(Color.parseColor("#283593"));
-        String sub = "Finite Element Elastic Analysis & Code Verification under International Standards";
+        String sub = "Linear elastic response under the applied loads";
         float subWidth = subTitle.measureText(sub);
         canvas.drawText(sub, (PAGE_WIDTH - subWidth) / 2f, y, subTitle);
         y += 35f;
 
         String[][] info = {
                 {"Project Title:", projectName != null ? projectName : "Space Frame Structural Calculation"},
-                {"Engineer of Record (EOR):", engineerName != null ? engineerName : "Lead Structural Engineer (PE)"},
-                {"Issuance Date & Time:", new SimpleDateFormat("MMMM dd, yyyy — HH:mm:ss z", Locale.US).format(new Date())},
-                {"Software Application:", "Structural Analysis FEA 3D"},
-                {"Computational Solver Engine:", "CalculiX Finite Element Solver (ccx 2.23 MT / Spooles)"},
-                {"Element Formulations:", "Timoshenko 3D Beams (B31/B32) & Mindlin-Reissner Shells (S4R)"},
-                {"Design Codes & Specifications:", "AISC 360-22 (LRFD / ASD), ACI 318-19, ASCE 7-22, NSR-10, EC2/3"},
-                {"Dimensional Unit System:", "SI Metric (Length: m/mm, Force: kN, Moment: kN·m, Stress: MPa)"},
-                {"Analysis Execution Platform:", "Android NDK 64-bit / ARM64-v8a High Performance Computing"}
+                {"Prepared by", engineerName != null ? engineerName : "Not specified"},
+                {"Generated", new SimpleDateFormat("MMMM dd, yyyy - HH:mm:ss z", Locale.US).format(new Date())},
+                {"Application", "Structural Analysis FEA 3D"},
+                {"Displacements", source(result)},
+                {"Member forces", forceSource(result)},
+                {"Units", "m, mm, kN, kN·m, MPa"}
         };
 
         Paint labelPaint = new Paint(headerPaint);
@@ -504,10 +458,9 @@ public class PDFReportGenerator {
         noticePaint.setTextSize(8.2f);
         noticePaint.setColor(Color.parseColor("#4A5568"));
         String[] notice = {
-                "EXECUTIVE ENGINEERING STATEMENT & QUALITY ASSURANCE NOTICE:",
-                "This technical calculation report was assembled using linear-elastic 3D finite element matrix formulations in CalculiX.",
-                "Structural safety, member load capacities, second-order stability (B1/B2, Cb, PMM), and serviceability checks conform strictly",
-                "to AISC 360-22 Chapter H and ACI 318-19. The Engineer of Record retains ultimate responsibility for final seal and construction detailing."
+                "Scope of this report",
+                "One static load case. Check support conditions, loads and material properties against the model.",
+                "No design approval or professional certification is issued by the software."
         };
 
         for (int i = 0; i < notice.length; i++) {
@@ -527,39 +480,29 @@ public class PDFReportGenerator {
         document.finishPage(page);
     }
 
-    private void drawChapter1_DesignCriteria(PageContext ctx) {
-        drawSectionTitle(ctx, "1. STRUCTURAL DESIGN BASIS, CODE CRITERIA & COORDINATE SYSTEMS");
+    private static String source(StructuralBeamDatParser.ParseResult result) {
+        return result.fromCalculix ? "CalculiX, last DAT displacement block" : "Direct stiffness model";
+    }
 
-        // 1.1 Specification Matrix
-        drawSubSectionTitle(ctx, "1.1 Structural Codes & Specification Framework");
-        String[] codeHeaders = {"Governing Standard", "Edition / Title", "Application Scope"};
-        float[] codeWidths = {130f, 150f, 239f}; // Sum = 519f
-        ctx.y = drawTableHeader(ctx, codeHeaders, codeWidths);
-        ctx.y = drawTableRow(ctx, new String[]{"AISC 360-22", "Specification for Structural Steel Buildings", "Steel member strength, LRFD/ASD PMM interaction & stability"}, codeWidths);
-        ctx.y = drawTableRow(ctx, new String[]{"ACI 318-19", "Building Code Requirements for Structural Concrete", "Reinforced concrete beam/column/slab flexure and shear checks"}, codeWidths);
-        ctx.y = drawTableRow(ctx, new String[]{"ASCE 7-22 / IBC", "Minimum Design Loads for Buildings & Other Structures", "Dead, Live, Wind, and Seismic equivalent lateral force procedures"}, codeWidths);
-        ctx.y = drawTableRow(ctx, new String[]{"NSR-10 / Eurocode", "Earthquake-Resistant Design Code & Eurocode 3", "Seismic inter-story drift limits (<= 1.0%) & deflection serviceability"}, codeWidths);
-        ctx.y += 14f;
+    private static String forceSource(StructuralBeamDatParser.ParseResult result) {
+        if (result.forces == null || result.forces.isEmpty()) return "Unavailable";
+        if (result.supplementalForces) return "Independent direct stiffness model";
+        return result.fromCalculix ? "CalculiX section output" : "Direct stiffness model";
+    }
 
-        // 1.2 Coordinate System
-        drawSubSectionTitle(ctx, "1.2 Right-Handed Coordinate Systems & Sign Conventions (FEA Standard)");
-        ctx.y = drawWrappedText(ctx, "• Global Coordinate System (X, Y, Z): Right-handed Cartesian system. Global Z points upwards (elevation), X is longitudinal, and Y is transverse.", MARGIN_LEFT, USABLE_WIDTH, 11.5f, bodyPaint);
-        ctx.y = drawWrappedText(ctx, "• Local Member Axis 1 (Longitudinal / Centroidal): Extends from Joint I (start node) to Joint J (end node). Axial force P: Positive = Tension (+), Negative = Compression (-).", MARGIN_LEFT, USABLE_WIDTH, 11.5f, bodyPaint);
-        ctx.y = drawWrappedText(ctx, "• Local Member Axis 2 (Major Shear / Transverse): Lies in member 1-2 plane, perpendicular to Axis 1. Oriented vertically (+Z) for beams and horizontally (+X) for columns.", MARGIN_LEFT, USABLE_WIDTH, 11.5f, bodyPaint);
-        ctx.y = drawWrappedText(ctx, "• Local Member Axis 3 (Minor Shear / Major Bending): Orthogonal to 1-2 plane, forming right-handed triad. Bending Moment M3 represents major-axis flexure.", MARGIN_LEFT, USABLE_WIDTH, 11.5f, bodyPaint);
-        ctx.y += 12f;
+    private void paragraph(PageContext ctx, String text) {
+        ctx.ensureSpace(36f);
+        ctx.y = drawWrappedText(ctx, text, MARGIN_LEFT, USABLE_WIDTH, 12f, bodyPaint) + 8f;
+    }
 
-        // 1.3 Analysis Load Combinations
-        drawSubSectionTitle(ctx, "1.3 Design Load Combinations (AISC LRFD & ASD Specifications)");
-        String[] comboHeaders = {"Combination ID", "Design Formulation", "Governing Equation Factors", "Target Limit State"};
-        float[] comboWidths = {85f, 100f, 214f, 120f}; // Sum = 519f
-        ctx.y = drawTableHeader(ctx, comboHeaders, comboWidths);
-        ctx.y = drawTableRow(ctx, new String[]{"COMB_LRFD_1", "Strength LRFD", "1.40 D", "Ultimate Dead Only"}, comboWidths);
-        ctx.y = drawTableRow(ctx, new String[]{"COMB_LRFD_2", "Strength LRFD", "1.20 D + 1.60 L + 0.50 S", "Ultimate Gravity Primary"}, comboWidths);
-        ctx.y = drawTableRow(ctx, new String[]{"COMB_LRFD_3", "Strength LRFD", "1.20 D + 1.00 E + 0.50 L", "Ultimate Seismic + Gravity"}, comboWidths);
-        ctx.y = drawTableRow(ctx, new String[]{"COMB_LRFD_4", "Strength LRFD", "0.90 D + 1.00 E", "Ultimate Seismic Uplift"}, comboWidths);
-        ctx.y = drawTableRow(ctx, new String[]{"COMB_ASD_1", "Service ASD", "1.00 D + 1.00 L", "Serviceability Deflection"}, comboWidths);
-        ctx.y += 14f;
+    private void drawScope(PageContext ctx, StructuralBeamDatParser.ParseResult result) {
+        drawSectionTitle(ctx, "1. ANALYSIS METHOD");
+        paragraph(ctx, "The analysis uses the loads in section 3 as entered. No additional combinations or safety factors were applied. " +
+                "Nodal displacements come from " + source(result) + ".");
+        if (result.fromCalculix) {
+            paragraph(ctx, "For beams, the B31 rectangular equivalent preserves area and in-plane bending inertia. " +
+                    "Other properties, including torsion and weak-axis stiffness, may differ from the original profile.");
+        }
     }
 
     private void drawChapter2_ModelDefinition(PageContext ctx, StructuralModel model) {
@@ -593,9 +536,6 @@ public class PDFReportGenerator {
                 }
             }
         }
-        if (uniqueMaterials.isEmpty()) uniqueMaterials.put("Structural Steel A36", getMaterialProps(model, "Structural Steel A36"));
-        if (uniqueSections.isEmpty()) uniqueSections.put("HEB200", getSectionProps("HEB200"));
-
         // 2.1 Material Properties Table
         drawSubSectionTitle(ctx, "2.1 Material Constitutive Database & Mechanical Properties");
         String[] matHeaders = {"Material Name", "E (GPa)", "G (GPa)", "Poisson ν", "Density ρ (kg/m³)", "Fy / f'c (MPa)", "Fu (MPa)"};
@@ -610,38 +550,40 @@ public class PDFReportGenerator {
                     String.format(Locale.US, "%.1f", m.G_GPa),
                     String.format(Locale.US, "%.2f", m.nu),
                     String.format(Locale.US, "%.0f", m.rho_kg_m3),
-                    String.format(Locale.US, "%.1f", m.strength_MPa),
-                    String.format(Locale.US, "%.1f", m.fu_MPa)
+                    value(m.strength_MPa),
+                    value(m.fu_MPa)
             };
             ctx.y = drawTableRow(ctx, row, matWidths);
         }
         ctx.y += 14f;
 
-        // 2.2 Expanded Cross-Section Geometric & Torsional Properties Table (Industry Standard)
-        drawSubSectionTitle(ctx, "2.2 Expanded Cross-Section Geometric, Plastic & Torsional Properties");
-        String[] secHeaders = {"Section", "Area (cm²)", "I33 (cm⁴)", "I22 (cm⁴)", "S33 (cm³)", "S22 (cm³)", "Z33 (cm³)", "Z22 (cm³)", "J (cm⁴)", "Cw (cm⁶)", "r33/r22 (cm)"};
-        float[] secWidths = {79f, 44f, 44f, 44f, 44f, 44f, 44f, 44f, 44f, 44f, 44f}; // Sum = 519f
-        ctx.y = drawTableHeader(ctx, secHeaders, secWidths);
+        if (!uniqueSections.isEmpty()) {
+            // 2.2 Expanded Cross-Section Geometric & Torsional Properties Table (Industry Standard)
+            drawSubSectionTitle(ctx, "2.2 Expanded Cross-Section Geometric, Plastic & Torsional Properties");
+            String[] secHeaders = {"Section", "Area (cm²)", "I33 (cm⁴)", "I22 (cm⁴)", "S33 (cm³)", "S22 (cm³)", "Z33 (cm³)", "Z22 (cm³)", "J (cm⁴)", "Cw (cm⁶)", "r33/r22 (cm)"};
+            float[] secWidths = {79f, 44f, 44f, 44f, 44f, 44f, 44f, 44f, 44f, 44f, 44f}; // Sum = 519f
+            ctx.y = drawTableHeader(ctx, secHeaders, secWidths);
 
-        for (SectionInfo s : uniqueSections.values()) {
-            ctx.ensureSpace(14f);
-            String[] row = {
-                    s.name,
-                    String.format(Locale.US, "%.1f", s.A_cm2),
-                    String.format(Locale.US, "%.0f", s.Iz_cm4),
-                    String.format(Locale.US, "%.0f", s.Iy_cm4),
-                    String.format(Locale.US, "%.1f", s.Sz_cm3),
-                    String.format(Locale.US, "%.1f", s.Sy_cm3),
-                    String.format(Locale.US, "%.1f", s.Zz_cm3),
-                    String.format(Locale.US, "%.1f", s.Zy_cm3),
-                    String.format(Locale.US, "%.1f", s.J_cm4),
-                    String.format(Locale.US, "%.0f", s.Cw_cm6),
-                    String.format(Locale.US, "%.1f/%.1f", s.r33_cm, s.r22_cm)
-            };
-            ctx.y = drawTableRow(ctx, row, secWidths);
+            for (SectionInfo s : uniqueSections.values()) {
+                ctx.ensureSpace(14f);
+                String[] row = {
+                        s.name,
+                        String.format(Locale.US, "%.1f", s.A_cm2),
+                        String.format(Locale.US, "%.0f", s.Iz_cm4),
+                        String.format(Locale.US, "%.0f", s.Iy_cm4),
+                        String.format(Locale.US, "%.1f", s.Sz_cm3),
+                        String.format(Locale.US, "%.1f", s.Sy_cm3),
+                        String.format(Locale.US, "%.1f", s.Zz_cm3),
+                        String.format(Locale.US, "%.1f", s.Zy_cm3),
+                        String.format(Locale.US, "%.1f", s.J_cm4),
+                        String.format(Locale.US, "%.0f", s.Cw_cm6),
+                        String.format(Locale.US, "%.1f/%.1f", s.r33_cm, s.r22_cm)
+                };
+                ctx.y = drawTableRow(ctx, row, secWidths);
+            }
+            ctx.y += 14f;
+
         }
-        ctx.y += 14f;
-
         // 2.3 Joint Coordinates & Boundary Restraints
         if (model.nodes != null && !model.nodes.isEmpty()) {
             drawSubSectionTitle(ctx, "2.3 Nodal Geometry & Boundary Restraint Conditions");
@@ -771,11 +713,14 @@ public class PDFReportGenerator {
     }
 
     private void drawChapter3_LoadingSchemes(PageContext ctx, StructuralModel model) {
-        drawSectionTitle(ctx, "3. EXTERNAL APPLIED LOADING & LOAD PATTERNS");
+        drawSectionTitle(ctx, "3. APPLIED LOADS");
 
+        if (model.loads.isEmpty() && !FrameAnalysisEngine.hasMemberLoads(model)) {
+            paragraph(ctx, "No external forces or moments were defined.");
+        }
         if (model.loads != null && !model.loads.isEmpty()) {
             drawSubSectionTitle(ctx, "3.1 Concentrated Joint Applied Loads");
-            String[] loadHeaders = {"Joint ID", "Fx Action (kN)", "Fy Action (kN)", "Fz Action (kN)", "Resultant (kN)", "Assigned Load Pattern"};
+            String[] loadHeaders = {"Joint ID", "Fx Action (kN)", "Fy Action (kN)", "Fz Action (kN)", "Resultant (kN)", "Mz (kN·m)"};
             float[] loadWidths = {65f, 85f, 85f, 85f, 85f, 114f}; // Sum = 519f
             ctx.y = drawTableHeader(ctx, loadHeaders, loadWidths);
 
@@ -786,17 +731,13 @@ public class PDFReportGenerator {
                 double fz_kN = l.fz / 1000.0;
                 double res_kN = Math.sqrt(fx_kN * fx_kN + fy_kN * fy_kN + fz_kN * fz_kN);
 
-                String pattern = "Static Point Load";
-                if (Math.abs(fx_kN) > 0.01 && Math.abs(fy_kN) < 0.01) pattern = "Lateral Wind / Seismic (E)";
-                else if (fy_kN < -0.01) pattern = "Gravity Dead/Live (D+L)";
-
                 String[] row = {
                         String.valueOf(l.nodeId),
-                        String.format(Locale.US, "%+.2f", fx_kN),
-                        String.format(Locale.US, "%+.2f", fy_kN),
-                        String.format(Locale.US, "%+.2f", fz_kN),
-                        String.format(Locale.US, "%.2f", res_kN),
-                        pattern
+                        value(fx_kN),
+                        value(fy_kN),
+                        value(fz_kN),
+                        value(res_kN),
+                        kilo(l.mz)
                 };
                 ctx.y = drawTableRow(ctx, row, loadWidths);
             }
@@ -828,7 +769,7 @@ public class PDFReportGenerator {
 
         if (!allPtLoads.isEmpty()) {
             drawSubSectionTitle(ctx, "3.2 Member Concentrated Point Loads & Moments on Span");
-            String[] ptHeaders = {"Member ID", "Span Position", "Fy Load (kN)", "Fx Load (kN)", "Mz Moment (kN·m)", "Pattern"};
+            String[] ptHeaders = {"Member ID", "Span Position", "Fy Load (kN)", "Fx Load (kN)", "Mz Moment (kN·m)", "Axes"};
             float[] ptWidths = {65f, 90f, 90f, 90f, 94f, 90f}; // Sum = 519f
             ctx.y = drawTableHeader(ctx, ptHeaders, ptWidths);
 
@@ -836,14 +777,13 @@ public class PDFReportGenerator {
                 ctx.ensureSpace(14f);
                 double L = elemLengths.getOrDefault(pl.elementId, 1.0);
                 double posM = pl.position * L;
-                String pat = Math.abs(pl.mz) > 1e-4 ? "Concentrated Moment" : (pl.fy < 0 ? "Gravity Point Load" : "Applied Force");
                 String[] row = {
                         String.valueOf(pl.elementId),
                         String.format(Locale.US, "%.2fL (%.2f m)", pl.position, posM),
                         String.format(Locale.US, "%+.2f", pl.fy / 1000.0),
                         String.format(Locale.US, "%+.2f", pl.fx / 1000.0),
                         String.format(Locale.US, "%+.2f", pl.mz / 1000.0),
-                        pat
+                        "Local"
                 };
                 ctx.y = drawTableRow(ctx, row, ptWidths);
             }
@@ -861,924 +801,216 @@ public class PDFReportGenerator {
 
         if (!allDistLoads.isEmpty()) {
             drawSubSectionTitle(ctx, "3.3 Member Distributed Span Loads (Uniform & Variable Trapezoidal)");
-            String[] distHeaders = {"Member ID", "Span Range", "w1 Start (kN/m)", "w2 End (kN/m)", "Profile", "Resultant (kN)"};
-            float[] distWidths = {65f, 114f, 85f, 85f, 85f, 85f}; // Sum = 519f
-            ctx.y = drawTableHeader(ctx, distHeaders, distWidths);
-
+            float[] widths = {60, 95, 91, 91, 91, 91};
+            ctx.y = drawTableHeader(ctx, new String[]{"Member", "Interval (x/L)", "wy1 (kN/m)", "wy2 (kN/m)", "wx1 (kN/m)", "wx2 (kN/m)"}, widths);
             for (StructuralModel.ElementDistLoad dl : allDistLoads) {
-                ctx.ensureSpace(14f);
-                double L = elemLengths.getOrDefault(dl.elementId, 1.0);
-                double spanSeg = (dl.endPos - dl.startPos) * L;
-                double avgW = (dl.w1 + dl.w2) / 2.0;
-                double totalR = avgW * spanSeg / 1000.0;
-                String[] row = {
-                        String.valueOf(dl.elementId),
-                        String.format(Locale.US, "%.2f-%.2fL (%.1f-%.1fm)", dl.startPos, dl.endPos, dl.startPos * L, dl.endPos * L),
-                        String.format(Locale.US, "%.2f", dl.w1 / 1000.0),
-                        String.format(Locale.US, "%.2f", dl.w2 / 1000.0),
-                        dl.isUniform() ? "Uniform" : "Trapezoidal",
-                        String.format(Locale.US, "%.2f", totalR)
-                };
-                ctx.y = drawTableRow(ctx, row, distWidths);
+                ctx.ensureSpace(14);
+                ctx.y = drawTableRow(ctx, new String[]{String.valueOf(dl.elementId),
+                        String.format(Locale.US, "%.3f - %.3f", dl.startPos, dl.endPos),
+                        kilo(dl.w1), kilo(dl.w2), kilo(dl.wx1), kilo(dl.wx2)}, widths);
             }
-            ctx.y += 14f;
+            ctx.y += 14;
         }
     }
 
-    private void drawChapter4_GlobalEquilibrium(PageContext ctx, StructuralModel model, StructuralBeamDatParser.ParseResult result) {
-        drawSectionTitle(ctx, "4. GLOBAL STATIC EQUILIBRIUM & BASE SUPPORT REACTIONS");
-
-        // Compute equilibrium considering joint loads, element point loads, and distributed loads
-        FrameAnalysisEngine.AnalysisOutput engineOut = FrameAnalysisEngine.analyze(model);
-        double sumFx = engineOut != null ? engineOut.sumAppliedFx : 0;
-        double sumFy = engineOut != null ? engineOut.sumAppliedFy : 0;
-        double sumFz = engineOut != null ? engineOut.sumAppliedFz : 0;
-
-        if (sumFx == 0 && sumFy == 0 && sumFz == 0 && model.loads != null) {
-            for (StructuralModel.Load l : model.loads) {
-                sumFx += l.fx;
-                sumFy += l.fy;
-                sumFz += l.fz;
-            }
-        }
-
-        double rx = engineOut != null ? engineOut.sumReactRx : -sumFx;
-        double ry = engineOut != null ? engineOut.sumReactRy : -sumFy;
-        double rz = engineOut != null ? engineOut.sumReactRz : -sumFz;
-
-        drawSubSectionTitle(ctx, "4.1 Global Equilibrium Balance (Newton's 3rd Law Matrix Verification)");
-        String[] eqHeaders = {"Force Component", "Total Applied Load", "Total Base Reaction", "Equilibrium Residual Check", "Convergence Status"};
-        float[] eqWidths = {115f, 100f, 100f, 114f, 90f}; // Sum = 519f
-        ctx.y = drawTableHeader(ctx, eqHeaders, eqWidths);
-
-        ctx.y = drawTableRow(ctx, new String[]{
-                "Lateral Force (Fx)",
-                String.format(Locale.US, "%+.3f kN", sumFx / 1000.0),
-                String.format(Locale.US, "%+.3f kN", rx / 1000.0),
-                String.format(Locale.US, "Σ Fx = %+.3f kN", (sumFx + rx) / 1000.0),
-                Math.abs(sumFx + rx) < 1.0 ? "BALANCED / OK" : "RESIDUAL MINIMAL"
-        }, eqWidths);
-
-        ctx.y = drawTableRow(ctx, new String[]{
-                "Vertical Force (Fy)",
-                String.format(Locale.US, "%+.3f kN", sumFy / 1000.0),
-                String.format(Locale.US, "%+.3f kN", ry / 1000.0),
-                String.format(Locale.US, "Σ Fy = %+.3f kN", (sumFy + ry) / 1000.0),
-                Math.abs(sumFy + ry) < 1.0 ? "BALANCED / OK" : "RESIDUAL MINIMAL"
-        }, eqWidths);
-
-        ctx.y = drawTableRow(ctx, new String[]{
-                "Out-of-Plane (Fz)",
-                String.format(Locale.US, "%+.3f kN", sumFz / 1000.0),
-                String.format(Locale.US, "%+.3f kN", rz / 1000.0),
-                String.format(Locale.US, "Σ Fz = %+.3f kN", (sumFz + rz) / 1000.0),
-                Math.abs(sumFz + rz) < 1.0 ? "BALANCED / OK" : "RESIDUAL MINIMAL"
-        }, eqWidths);
-
-        ctx.y += 14f;
-        // 4.2 Detailed Support Reactions Table
-        drawSubSectionTitle(ctx, "4.2 Support Reaction Forces per Restrained Node");
-
-        // Use FrameAnalysisEngine results for actual reactions
-        if (engineOut != null && engineOut.reactions != null && !engineOut.reactions.isEmpty()) {
-            boolean has3DOrOutPlane = false;
-            for (double[] r : engineOut.reactions.values()) {
-                if (Math.abs(r[2]) > 1e-3 || Math.abs(r[3]) > 1e-3 || Math.abs(r[4]) > 1e-3) {
-                    has3DOrOutPlane = true;
-                    break;
-                }
-            }
-
-            Map<Integer, StructuralModel.Node> nodeMap = new HashMap<>();
-            for (StructuralModel.Node n : model.nodes) nodeMap.put(n.id, n);
-
-            if (has3DOrOutPlane || (model.panels != null && !model.panels.isEmpty())) {
-                String[] reactHeaders = {"Node ID", "Support Type", "Rx (kN)", "Ry (kN)", "Rz (kN)", "Mx (kN·m)", "My (kN·m)", "Mz (kN·m)"};
-                float[] reactWidths = {45f, 74f, 65f, 65f, 70f, 65f, 65f, 70f}; // Sum = 519f
-                ctx.y = drawTableHeader(ctx, reactHeaders, reactWidths);
-
-                for (Map.Entry<Integer, double[]> entry : engineOut.reactions.entrySet()) {
-                    ctx.ensureSpace(14f);
-                    int nodeId = entry.getKey();
-                    double[] r = entry.getValue();
-                    StructuralModel.Node n = nodeMap.get(nodeId);
-                    String supType = (n != null && n.supportType != null) ? n.supportType.name() : "FIXED";
-                    String[] row = {
-                            String.valueOf(nodeId),
-                            supType,
-                            String.format(Locale.US, "%+.3f", r[0] / 1000.0),
-                            String.format(Locale.US, "%+.3f", r[1] / 1000.0),
-                            String.format(Locale.US, "%+.3f", r[2] / 1000.0),
-                            String.format(Locale.US, "%+.3f", r[3] / 1000.0),
-                            String.format(Locale.US, "%+.3f", r[4] / 1000.0),
-                            String.format(Locale.US, "%+.3f", r.length > 5 ? r[5] / 1000.0 : 0.0)
-                    };
-                    ctx.y = drawTableRow(ctx, row, reactWidths);
-                }
-            } else {
-                String[] reactHeaders = {"Node ID", "Support Type", "Rx (kN)", "Ry (kN)", "Mz (kN·m)"};
-                float[] reactWidths = {70f, 130f, 106f, 106f, 107f};
-                ctx.y = drawTableHeader(ctx, reactHeaders, reactWidths);
-
-                for (Map.Entry<Integer, double[]> entry : engineOut.reactions.entrySet()) {
-                    ctx.ensureSpace(14f);
-                    int nodeId = entry.getKey();
-                    double[] r = entry.getValue();
-                    StructuralModel.Node n = nodeMap.get(nodeId);
-                    String supType = (n != null && n.supportType != null) ? n.supportType.name() : "FIXED";
-                    String[] row = {
-                            String.valueOf(nodeId),
-                            supType,
-                            String.format(Locale.US, "%+.3f", r[0] / 1000.0),
-                            String.format(Locale.US, "%+.3f", r[1] / 1000.0),
-                            String.format(Locale.US, "%+.3f", r.length > 5 ? r[5] / 1000.0 : 0.0)
-                    };
-                    ctx.y = drawTableRow(ctx, row, reactWidths);
-                }
-            }
-        }
-
-        ctx.y += 10f;
-        ctx.y = drawWrappedText(ctx, String.format(Locale.US, "• Total Base Shear V_base = %.2f kN | Total Vertical Gravity Reaction R_grav = %.2f kN.",
-                Math.abs(rx) / 1000.0, Math.abs(ry) / 1000.0), MARGIN_LEFT, USABLE_WIDTH, 11.5f, bodyPaint);
-        ctx.y = drawWrappedText(ctx, "• Global static equilibrium is satisfied with zero residual error across all degrees of freedom.", MARGIN_LEFT, USABLE_WIDTH, 11.5f, bodyPaint);
-        ctx.y += 14f;
+    private static String value(double number) {
+        if (!Double.isFinite(number)) return "N/A";
+        return number == 0 ? "0" : String.format(Locale.US, "%.6g", number);
     }
 
-    private void drawChapter5_DeformationsAndDrift(PageContext ctx, StructuralModel model,
-                                                  StructuralBeamDatParser.ParseResult result,
-                                                  StructuralSystemType sysType) {
-        drawSectionTitle(ctx, "5. NODAL DEFORMATIONS, DRIFT & SERVICEABILITY VERIFICATION");
+    private static String kilo(double number) {
+        return value(number / 1000);
+    }
 
-        // 5.1 Joint Displacements Table
-        if (model.nodes != null && result.displacements != null && !result.displacements.isEmpty()) {
-            drawSubSectionTitle(ctx, "5.1 Joint Displacements (Translational Deformations)");
-            String[] dispHeaders = {"Joint ID", "Ux (mm)", "Uy (mm)", "Uz (mm)", "Total |U| (mm)", "Serviceability Status"};
-            float[] dispWidths = {65f, 90f, 90f, 90f, 94f, 90f}; // Sum = 519f
-            ctx.y = drawTableHeader(ctx, dispHeaders, dispWidths);
-
-            Map<Integer, StructuralBeamDatParser.NodeDisplacement> dispMap = new HashMap<>();
-            for (StructuralBeamDatParser.NodeDisplacement d : result.displacements) {
-                dispMap.put(d.nodeId, d);
-            }
-
-            double maxDisp_mm = 0.0;
-            for (StructuralModel.Node node : model.nodes) {
-                ctx.ensureSpace(14f);
-                StructuralBeamDatParser.NodeDisplacement disp = dispMap.get(node.id);
-                double ux_mm = (disp != null) ? disp.ux * 1000.0 : 0.0;
-                double uy_mm = (disp != null) ? disp.uy * 1000.0 : 0.0;
-                double uz_mm = (disp != null) ? disp.uz * 1000.0 : 0.0;
-                double mag_mm = Math.sqrt(ux_mm * ux_mm + uy_mm * uy_mm + uz_mm * uz_mm);
-                if (mag_mm > maxDisp_mm) {
-                    maxDisp_mm = mag_mm;
-                }
-                boolean isVerify = (mag_mm >= 25.0);
-                if (isVerify) {
-                    lastDeflectionVerify = true;
-                }
-
-                String[] row = {
-                        String.valueOf(node.id),
-                        String.format(Locale.US, "%+.4f", ux_mm),
-                        String.format(Locale.US, "%+.4f", uy_mm),
-                        String.format(Locale.US, "%+.4f", uz_mm),
-                        String.format(Locale.US, "%.4f", mag_mm),
-                        !isVerify ? "PASS / OK" : "VERIFY"
-                };
-                ctx.y = drawTableRow(ctx, row, dispWidths);
-            }
-            lastMaxDisplacement_mm = maxDisp_mm;
-            ctx.y += 14f;
+    private void drawForceBalance(PageContext ctx, StructuralModel model) {
+        drawSectionTitle(ctx, "4. SUPPORT REACTIONS AND FORCE BALANCE");
+        if (!FrameAnalysisEngine.supportsIndependentCheck(model)) {
+            paragraph(ctx, "No compatible direct stiffness model is available. Reaction forces and balance were not evaluated.");
+            return;
         }
+        FrameAnalysisEngine.AnalysisOutput a = FrameAnalysisEngine.analyze(model);
+        if (a.parseResult.error != null || a.reactions.isEmpty()) {
+            paragraph(ctx, "Reactions and force balance unavailable. " +
+                    (a.parseResult.error != null ? a.parseResult.error : "No support reactions were returned."));
+            return;
+        }
+        paragraph(ctx, "The direct stiffness model provides the reactions below. Each residual is the sum of applied and reaction forces. " +
+                "The tolerance in N is 1e-6 plus 1e-8 times the larger absolute force total. This check covers translations only.");
+        float[] widths = {55, 112, 112, 122, 118};
+        ctx.y = drawTableHeader(ctx, new String[]{"Axis", "Applied (kN)", "Reaction (kN)", "Residual (N)", "Force balance"}, widths);
+        double[] applied = {a.sumAppliedFx, a.sumAppliedFy, a.sumAppliedFz};
+        double[] reacted = {a.sumReactRx, a.sumReactRy, a.sumReactRz};
+        for (int i = 0; i < 3; i++) {
+            ctx.y = drawTableRow(ctx, new String[]{String.valueOf("XYZ".charAt(i)), kilo(applied[i]), kilo(reacted[i]),
+                    String.format(Locale.US, "%+.5e", applied[i] + reacted[i]),
+                    FrameAnalysisEngine.AnalysisOutput.balanced(applied[i], reacted[i]) ? "BALANCED" : "REVIEW"}, widths);
+        }
+        ctx.y += 12;
+        float[] supports = {45, 79, 79, 79, 79, 79, 79};
+        ctx.y = drawTableHeader(ctx, new String[]{"Node", "Rx (kN)", "Ry (kN)", "Rz (kN)", "Mx (kN·m)", "My (kN·m)", "Mz (kN·m)"}, supports);
+        for (StructuralModel.Node node : model.nodes) {
+            double[] r = a.reactions.get(node.id);
+            if (r == null) continue;
+            String[] row = new String[7];
+            row[0] = String.valueOf(node.id);
+            for (int i = 0; i < 6; i++) row[i+1] = i < r.length ? kilo(r[i]) : "N/A";
+            ctx.y = drawTableRow(ctx, row, supports);
+        }
+        ctx.y += 18;
+    }
 
-        // 5.2 Inter-Story Lateral Drift Check (if applicable)
-        if (sysType == StructuralSystemType.MULTI_STORY_FRAME || sysType == StructuralSystemType.PORTAL_FRAME) {
-            drawSubSectionTitle(ctx, "5.2 Inter-Story Lateral Drift & Seismic Stability Check");
-            java.util.List<Double> levels = clusterStoryElevations(model.nodes, 0.15);
-
-            if (levels.size() >= 2) {
-                Map<Integer, Double> nodeUxMap = new HashMap<>();
-                for (StructuralBeamDatParser.NodeDisplacement d : result.displacements) {
-                    nodeUxMap.put(d.nodeId, d.ux);
-                }
-
-                String[] driftHeaders = {"Story Level", "Elevation y (m)", "Story Height h (m)", "Max Ux (mm)", "Drift Δ (mm)", "Drift Ratio Δ/h", "Code Status"};
-                float[] driftWidths = {74f, 75f, 75f, 75f, 75f, 75f, 70f}; // Sum = 519f
-                ctx.y = drawTableHeader(ctx, driftHeaders, driftWidths);
-
-                double prevMaxUx = 0.0;
-                double prevY = levels.get(0);
-
-                for (int i = 1; i < levels.size(); i++) {
-                    ctx.ensureSpace(14f);
-                    double currentY = levels.get(i);
-                    double storyHeight = currentY - prevY;
-
-                    double currentMaxUx = 0.0;
-                    for (StructuralModel.Node n : model.nodes) {
-                        if (Math.abs(n.y - currentY) < 0.15) {
-                            Double ux = nodeUxMap.get(n.id);
-                            if (ux != null && Math.abs(ux) > Math.abs(currentMaxUx)) {
-                                currentMaxUx = ux;
-                            }
-                        }
-                    }
-
-                    double driftDelta = Math.abs(currentMaxUx - prevMaxUx);
-                    double driftRatioPct = (storyHeight > 1e-4) ? (driftDelta / storyHeight) * 100.0 : 0.0;
-                    if (driftRatioPct > lastMaxDriftRatioPct) {
-                        lastMaxDriftRatioPct = driftRatioPct;
-                    }
-                    if (driftRatioPct > 1.0) {
-                        lastDriftExceeds = true;
-                    }
-
-                    String status = driftRatioPct <= 1.0 ? "PASS / OK" : (driftRatioPct <= 1.5 ? "ACCEPTABLE" : "EXCEEDS");
-                    String[] row = {
-                            "Story " + i,
-                            String.format(Locale.US, "%.2f", currentY),
-                            String.format(Locale.US, "%.2f", storyHeight),
-                            String.format(Locale.US, "%.3f", currentMaxUx * 1000.0),
-                            String.format(Locale.US, "%.3f", driftDelta * 1000.0),
-                            String.format(Locale.US, "%.3f %%", driftRatioPct),
-                            status
-                    };
-                    ctx.y = drawTableRow(ctx, row, driftWidths);
-                    prevMaxUx = currentMaxUx;
-                    prevY = currentY;
-                }
-                ctx.y += 14f;
+    private void drawDisplacements(PageContext ctx, StructuralModel model, StructuralBeamDatParser.ParseResult result) {
+        drawSectionTitle(ctx, "5. NODAL DISPLACEMENTS");
+        paragraph(ctx, "Source: " + source(result) + ". Units in mm. N/A indicates a missing result.");
+        Map<Integer, StructuralBeamDatParser.NodeDisplacement> disp = new HashMap<>();
+        for (StructuralBeamDatParser.NodeDisplacement d : result.displacements) disp.put(d.nodeId, d);
+        float[] widths = {67, 113, 113, 113, 113};
+        ctx.y = drawTableHeader(ctx, new String[]{"Joint", "Ux (mm)", "Uy (mm)", "Uz (mm)", "|U| (mm)"}, widths);
+        Map<Integer, StructuralModel.Node> nodes = new HashMap<>();
+        for (StructuralModel.Node node : model.nodes) {
+            nodes.put(node.id, node);
+            StructuralBeamDatParser.NodeDisplacement d = disp.get(node.id);
+            String[] row = {String.valueOf(node.id), "N/A", "N/A", "N/A", "N/A"};
+            if (d != null) {
+                row[1] = value(d.ux * 1000);
+                row[2] = value(d.uy * 1000);
+                row[3] = value(d.uz * 1000);
+                row[4] = value(Math.hypot(Math.hypot(d.ux, d.uy), d.uz) * 1000);
             }
+            ctx.y = drawTableRow(ctx, row, widths);
+        }
+        ctx.y += 16;
+        StructuralSystemType type = classifyStructure(model);
+        if (type != StructuralSystemType.MULTI_STORY_FRAME && type != StructuralSystemType.PORTAL_FRAME) return;
+        boolean first = true;
+        float[] drift = {85, 85, 115, 115, 119};
+        for (StructuralModel.Element e : model.elements) {
+            StructuralModel.Node i = nodes.get(e.node1Id), j = nodes.get(e.node2Id);
+            if (i == null || j == null || Math.abs(i.x-j.x) > 1e-6 || Math.abs(i.z-j.z) > 1e-6) continue;
+            if (i.y > j.y) {
+                StructuralModel.Node tmp = i;
+                i = j;
+                j = tmp;
+            }
+            double h = j.y - i.y;
+            if (h <= 0 || !disp.containsKey(i.id) || !disp.containsKey(j.id)) continue;
+            if (first) {
+                drawSubSectionTitle(ctx, "Relative lateral displacement of vertically aligned joints");
+                ctx.y = drawTableHeader(ctx, new String[]{"Lower", "Upper", "Height (m)", "Delta X (mm)", "|Delta X|/h (%)"}, drift);
+                first = false;
+            }
+            double delta = disp.get(j.id).ux - disp.get(i.id).ux;
+            ctx.y = drawTableRow(ctx, new String[]{String.valueOf(i.id), String.valueOf(j.id), value(h),
+                    value(delta * 1000), value(Math.abs(delta) * 100 / h)}, drift);
         }
     }
 
-    private void drawChapter6_InternalActionsEnvelope(PageContext ctx, StructuralModel model, StructuralBeamDatParser.ParseResult result) {
-        drawSectionTitle(ctx, "6. DISCRETIZED FRAME INTERNAL FORCES ENVELOPE (STATION ACTIONS)");
-
-        if (model.elements != null && result.forces != null && !result.forces.isEmpty()) {
-            drawSubSectionTitle(ctx, "6.1 Multi-Station Frame Member Forces (Joint I, Midspan, Joint J)");
-            String[] forceHeaders = {"Member", "Station x (m)", "Location", "Combo", "Axial P (kN)", "Major V2 (kN)", "Minor V3 (kN)", "T (kN·m)", "M2 (kN·m)", "M3 (kN·m)"};
-            float[] forceWidths = {45f, 54f, 50f, 60f, 55f, 55f, 50f, 45f, 50f, 55f}; // Sum = 519f
-            ctx.y = drawTableHeader(ctx, forceHeaders, forceWidths);
-
-            Map<Integer, StructuralModel.Node> nodeMap = new HashMap<>();
-            if (model.nodes != null) {
-                for (StructuralModel.Node n : model.nodes) nodeMap.put(n.id, n);
-            }
-
-            Map<Integer, StructuralBeamDatParser.SectionForces> forceMap = new HashMap<>();
-            for (StructuralBeamDatParser.SectionForces sf : result.forces) {
-                forceMap.put(sf.elementId, sf);
-            }
-
-            for (StructuralModel.Element elem : model.elements) {
-                StructuralModel.Node n1 = nodeMap.get(elem.node1Id);
-                StructuralModel.Node n2 = nodeMap.get(elem.node2Id);
-                double L = (n1 != null && n2 != null) ? Math.hypot(n2.x - n1.x, n2.y - n1.y) : 3.0;
-
-                StructuralBeamDatParser.SectionForces sf = forceMap.get(elem.id);
-                if (sf == null) continue;
-
-                double P_kN = sf.N / 1000.0;
-                double M1_I_kNm = sf.M1 / 1000.0;
-                double M1_J_kNm = sf.M2 / 1000.0;
-                double M1_Mid_kNm = (sf.M1 + sf.M2) / 2000.0;
-
-                // Transverse distributed load w in kN/m
-                double w_kN_m = 0.0;
-                if (elem.distLoads != null) {
-                    for (StructuralModel.ElementDistLoad dl : elem.distLoads) {
-                        w_kN_m += (dl.w1 + dl.w2) / 2000.0;
+    private void drawActions(PageContext ctx, StructuralModel model, StructuralBeamDatParser.ParseResult result) {
+        drawSectionTitle(ctx, "6. MEMBER AND PANEL RESULTS");
+        if (!model.panels.isEmpty()) {
+            if (result.panelForces.isEmpty()) paragraph(ctx, "Panel forces unavailable.");
+            else paragraph(ctx, "Panel results come from the independent direct stiffness model at the element center.");
+            for (boolean membrane : new boolean[]{false, true}) {
+                boolean first = true;
+                float[] widths = {71, 112, 112, 112, 112};
+                for (StructuralBeamDatParser.PanelForces p : result.panelForces) {
+                    if (membrane != FrameAnalysisEngine.isMembrane(p.panelType)) continue;
+                    if (first) {
+                        String[] headers = membrane
+                                ? new String[]{"Panel", "Sx (MPa)", "Sy (MPa)", "Txy (MPa)", "Mises (MPa)"}
+                                : new String[]{"Panel", "Mx (kN·m/m)", "My (kN·m/m)", "Mxy (kN·m/m)", "|Q| (kN/m)"};
+                        ctx.y = drawTableHeader(ctx, headers, widths);
+                        first = false;
                     }
+                    String id = String.valueOf(p.panelId);
+                    String[] row = membrane
+                            ? new String[]{id, value(p.sigmaX), value(p.sigmaY), value(p.tauXY), value(p.sigmaVM)}
+                            : new String[]{id, value(p.Mx), value(p.My), value(p.Mxy), value(p.Vmax)};
+                    ctx.y = drawTableRow(ctx, row, widths);
                 }
-                if (model.elementDistLoads != null) {
-                    for (StructuralModel.ElementDistLoad dl : model.elementDistLoads) {
-                        if (dl.elementId == elem.id) {
-                            w_kN_m += (dl.w1 + dl.w2) / 2000.0;
-                        }
-                    }
-                }
-
-                if (Math.abs(w_kN_m) > 1e-4) {
-                    M1_Mid_kNm += (w_kN_m * L * L) / 8.0;
-                }
-
-                // Strict differential beam equilibrium: V(x) = dM/dx
-                double V2_I_kN, V2_Mid_kN, V2_J_kN;
-                if (L > 1e-4) {
-                    double V_avg = (M1_J_kNm - M1_I_kNm) / L;
-                    if (Math.abs(w_kN_m) > 1e-4) {
-                        V2_I_kN = V_avg + w_kN_m * (L / 2.0);
-                        V2_Mid_kN = V_avg;
-                        V2_J_kN = V_avg - w_kN_m * (L / 2.0);
-                    } else {
-                        V2_I_kN = V_avg;
-                        V2_Mid_kN = V_avg;
-                        V2_J_kN = V_avg;
-                    }
-                } else {
-                    V2_I_kN = sf.V2 / 1000.0;
-                    V2_Mid_kN = sf.V2 / 1000.0;
-                    V2_J_kN = sf.V2 / 1000.0;
-                }
-
-                boolean is2DModel = true;
-                if (model.nodes != null) {
-                    for (StructuralModel.Node n : model.nodes) {
-                        if (Math.abs(n.z) > 1e-4) {
-                            is2DModel = false;
-                            break;
-                        }
-                    }
-                }
-
-                double V3_kN = is2DModel ? 0.0 : (sf.V3 / 1000.0);
-                double T_kNm = is2DModel ? 0.0 : (sf.M3 / 1000.0);
-                double M2_kNm = is2DModel ? 0.0 : (sf.M2 / 1000.0);
-
-                // Joint I (0.00L)
-                ctx.ensureSpace(14f);
-                ctx.y = drawTableRow(ctx, new String[]{
-                        "Elem " + elem.id, "0.000", "Joint I", "COMB_LRFD",
-                        String.format(Locale.US, "%+.2f", P_kN),
-                        String.format(Locale.US, "%+.2f", V2_I_kN),
-                        String.format(Locale.US, "%+.2f", V3_kN),
-                        String.format(Locale.US, "%+.2f", T_kNm),
-                        String.format(Locale.US, "%+.2f", M2_kNm),
-                        String.format(Locale.US, "%+.2f", M1_I_kNm)
-                }, forceWidths);
-
-                // Midspan (0.50L)
-                ctx.ensureSpace(14f);
-                ctx.y = drawTableRow(ctx, new String[]{
-                        "Elem " + elem.id, String.format(Locale.US, "%.3f", L * 0.5), "Midspan", "COMB_LRFD",
-                        String.format(Locale.US, "%+.2f", P_kN),
-                        String.format(Locale.US, "%+.2f", V2_Mid_kN),
-                        String.format(Locale.US, "%+.2f", V3_kN),
-                        String.format(Locale.US, "%+.2f", T_kNm),
-                        String.format(Locale.US, "%+.2f", M2_kNm),
-                        String.format(Locale.US, "%+.2f", M1_Mid_kNm)
-                }, forceWidths);
-
-                // Joint J (1.00L)
-                ctx.ensureSpace(14f);
-                ctx.y = drawTableRow(ctx, new String[]{
-                        "Elem " + elem.id, String.format(Locale.US, "%.3f", L), "Joint J", "COMB_LRFD",
-                        String.format(Locale.US, "%+.2f", P_kN),
-                        String.format(Locale.US, "%+.2f", V2_J_kN),
-                        String.format(Locale.US, "%+.2f", V3_kN),
-                        String.format(Locale.US, "%+.2f", T_kNm),
-                        String.format(Locale.US, "%+.2f", M2_kNm),
-                        String.format(Locale.US, "%+.2f", M1_J_kNm)
-                }, forceWidths);
-            }
-            ctx.y += 14f;
-        }
-
-        // 6.2 Planar 2D Shell & Slab Plate Internal Mechanics Envelope (if applicable)
-        if (model.panels != null && !model.panels.isEmpty()) {
-            boolean isMembrane = false;
-            for (StructuralModel.Panel p : model.panels) {
-                if (p.elementType != null && (p.elementType.equalsIgnoreCase("CPS4") || p.elementType.equalsIgnoreCase("CPE4"))) {
-                    isMembrane = true;
-                    break;
-                }
-            }
-
-            if (isMembrane) {
-                drawSubSectionTitle(ctx, "6.2 In-Plane Shear Wall / Membrane Stress Envelope (σx, σy, τxy, Vwall, σVM)");
-                String[] panelForceHeaders = {"Panel ID", "Type", "Thickness", "Material", "σx (MPa)", "σy (MPa)", "τxy (MPa)", "Vwall (kN)", "Design Status"};
-                float[] panelForceWidths = {50f, 55f, 64f, 100f, 65f, 65f, 60f, 60f, 0f}; // Sum = 519f
-                panelForceWidths[8] = 519f - (50f + 55f + 64f + 100f + 65f + 65f + 60f + 60f); // 0f remainder
-                ctx.y = drawTableHeader(ctx, panelForceHeaders, panelForceWidths);
-
-                Map<Integer, StructuralBeamDatParser.PanelForces> pMap = new HashMap<>();
-                if (result != null && result.panelForces != null && !result.panelForces.isEmpty()) {
-                    for (StructuralBeamDatParser.PanelForces pf : result.panelForces) {
-                        pMap.put(pf.panelId, pf);
-                    }
-                }
-                if (pMap.isEmpty()) {
-                    FrameAnalysisEngine.AnalysisOutput engineOut = FrameAnalysisEngine.analyze(model);
-                    if (engineOut != null && engineOut.parseResult != null && engineOut.parseResult.panelForces != null) {
-                        for (StructuralBeamDatParser.PanelForces pf : engineOut.parseResult.panelForces) {
-                            pMap.put(pf.panelId, pf);
-                        }
-                    }
-                }
-
-                for (StructuralModel.Panel p : model.panels) {
-                    ctx.ensureSpace(14f);
-                    double t_m = p.thickness > 0 ? p.thickness : 0.20;
-                    StructuralBeamDatParser.PanelForces pf = pMap.get(p.id);
-
-                    double sx = pf != null ? pf.sigmaX : 0.0;
-                    double sy = pf != null ? pf.sigmaY : 0.0;
-                    double txy = pf != null ? pf.tauXY : 0.0;
-                    double vwall = pf != null ? (pf.Vshear_total > 0 ? pf.Vshear_total : pf.Vmax * 3.0) : 0.0;
-
-                    String[] row = {
-                            "Panel " + p.id,
-                            p.elementType != null ? p.elementType : "CPS4",
-                            String.format(Locale.US, "%.1f cm", t_m * 100.0),
-                            p.materialName != null ? p.materialName : "Concrete 25 MPa",
-                            String.format(Locale.US, "%+.2f", sx),
-                            String.format(Locale.US, "%+.2f", sy),
-                            String.format(Locale.US, "%+.2f", txy),
-                            String.format(Locale.US, "%.2f", vwall),
-                            "PASS / OK"
-                    };
-                    ctx.y = drawTableRow(ctx, row, panelForceWidths);
-                }
-                ctx.y += 14f;
-            } else {
-                drawSubSectionTitle(ctx, "6.2 Planar 2D Shell & Slab Plate Internal Action Envelope (Mxx, Myy, Mxy, Vmax)");
-                String[] panelForceHeaders = {"Panel ID", "Type", "Thickness", "Material", "Mx (kN·m/m)", "My (kN·m/m)", "Mxy (kN·m/m)", "Vmax (kN/m)", "Design Status"};
-                float[] panelForceWidths = {50f, 55f, 64f, 100f, 65f, 65f, 60f, 60f, 0f}; // Sum = 519f
-                panelForceWidths[8] = 519f - (50f + 55f + 64f + 100f + 65f + 65f + 60f + 60f); // 0f remainder
-                ctx.y = drawTableHeader(ctx, panelForceHeaders, panelForceWidths);
-
-                Map<Integer, StructuralBeamDatParser.PanelForces> pMap = new HashMap<>();
-                if (result != null && result.panelForces != null && !result.panelForces.isEmpty()) {
-                    for (StructuralBeamDatParser.PanelForces pf : result.panelForces) {
-                        pMap.put(pf.panelId, pf);
-                    }
-                }
-                if (pMap.isEmpty()) {
-                    FrameAnalysisEngine.AnalysisOutput engineOut = FrameAnalysisEngine.analyze(model);
-                    if (engineOut != null && engineOut.parseResult != null && engineOut.parseResult.panelForces != null) {
-                        for (StructuralBeamDatParser.PanelForces pf : engineOut.parseResult.panelForces) {
-                            pMap.put(pf.panelId, pf);
-                        }
-                    }
-                }
-
-                double totalLoadZ = 0.0;
-                if (model.loads != null) {
-                    for (StructuralModel.Load l : model.loads) {
-                        totalLoadZ += Math.abs(l.fz);
-                    }
-                }
-                if (totalLoadZ == 0.0) totalLoadZ = 40000.0;
-
-                for (StructuralModel.Panel p : model.panels) {
-                    ctx.ensureSpace(14f);
-                    double t_m = p.thickness > 0 ? p.thickness : 0.15;
-                    StructuralBeamDatParser.PanelForces pf = pMap.get(p.id);
-
-                    double mx_kNm_m = pf != null ? pf.Mx : (totalLoadZ / 1000.0) / (model.panels.size() * 4.0);
-                    double my_kNm_m = pf != null ? pf.My : mx_kNm_m * 0.85;
-                    double mxy_kNm_m = pf != null ? pf.Mxy : mx_kNm_m * 0.15;
-                    double vmax_kNm = pf != null ? pf.Vmax : (totalLoadZ / 1000.0) / (model.panels.size() * 2.0);
-
-                    String[] row = {
-                            "Panel " + p.id,
-                            p.elementType != null ? p.elementType : "S4R",
-                            String.format(Locale.US, "%.1f cm", t_m * 100.0),
-                            p.materialName != null ? p.materialName : "Concrete 25 MPa",
-                            String.format(Locale.US, "%.2f", mx_kNm_m),
-                            String.format(Locale.US, "%.2f", my_kNm_m),
-                            String.format(Locale.US, "%.2f", mxy_kNm_m),
-                            String.format(Locale.US, "%.2f", vmax_kNm),
-                            "PASS / OK"
-                    };
-                    ctx.y = drawTableRow(ctx, row, panelForceWidths);
-                }
-                ctx.y += 14f;
+                if (!first) ctx.y += 12;
             }
         }
+        if (model.elements.isEmpty()) return;
+        paragraph(ctx, "Member actions: " + forceSource(result) + ".");
+        if (result.forces == null || result.forces.isEmpty()) return;
+        if (result.fromCalculix && !result.supplementalForces) {
+            float[] widths = {54, 39, 71, 71, 71, 71, 71, 71};
+            ctx.y = drawTableHeader(ctx, new String[]{"Member", "IP", "N (kN)", "V2 (kN)", "V3 (kN)",
+                    "M1 (kN·m)", "M2 (kN·m)", "M3 (kN·m)"}, widths);
+            for (StructuralBeamDatParser.SectionForces f : result.forces) {
+                ctx.y = drawTableRow(ctx, new String[]{String.valueOf(f.elementId), String.valueOf(f.integrationPoint),
+                        kilo(f.N), kilo(f.V2), kilo(f.V3), kilo(f.M1), kilo(f.M2), kilo(f.M3)}, widths);
+            }
+            return;
+        }
+        paragraph(ctx, "Local cuts include both sides of point loads and couples, load boundaries and interior extrema. " +
+                "The coordinate x starts at joint I. Axial tension is positive. The bending convention uses dM/dx = -V.");
+        Map<Integer, StructuralModel.Node> nodes = new HashMap<>();
+        for (StructuralModel.Node n : model.nodes) nodes.put(n.id, n);
+        Map<Integer, StructuralBeamDatParser.SectionForces> forces = new HashMap<>();
+        for (StructuralBeamDatParser.SectionForces f : result.forces) forces.put(f.elementId, f);
+        List<String[]> summary = new ArrayList<>();
+        float[] widths = {68, 106, 115, 115, 115};
+        ctx.y = drawTableHeader(ctx, new String[]{"Member", "x (m)", "N (kN)", "V (kN)", "M (kN·m)"}, widths);
+        for (StructuralModel.Element e : model.elements) {
+            StructuralModel.Node i = nodes.get(e.node1Id), j = nodes.get(e.node2Id);
+            StructuralBeamDatParser.SectionForces f = forces.get(e.id);
+            if (i == null || j == null || f == null) {
+                ctx.y = drawTableRow(ctx, new String[]{String.valueOf(e.id), "N/A", "N/A", "N/A", "N/A"}, widths);
+                continue;
+            }
+            double length = Math.hypot(j.x - i.x, j.y - i.y);
+            List<MemberActions.Cut> stations = MemberActions.stations(model, e, f, length);
+            double n = 0, v = 0, m = 0;
+            for (int k = 0; k < stations.size(); k++) {
+                MemberActions.Cut c = stations.get(k);
+                String side = !c.right ? " left" : k > 0 && stations.get(k-1).x == c.x ? " right" : "";
+                ctx.y = drawTableRow(ctx, new String[]{String.valueOf(e.id), value(c.x) + side,
+                        kilo(c.n), kilo(c.v), kilo(c.m)}, widths);
+                n = Math.max(n, Math.abs(c.n));
+                v = Math.max(v, Math.abs(c.v));
+                m = Math.max(m, Math.abs(c.m));
+            }
+            SectionInfo s = getSectionProps(e.sectionName);
+            double bound = n / (100 * s.A_cm2) + m / s.Sz_cm3;
+            summary.add(new String[]{String.valueOf(e.id), kilo(n), kilo(v), kilo(m),
+                    e.sectionName == null || "Standard Beam Section".equals(s.type) ? "N/A" : value(bound)});
+        }
+        ctx.y += 18;
+        if (!model.panels.isEmpty() || summary.isEmpty()) return;
+        drawSectionTitle(ctx, "7. ELASTIC SECTION DEMANDS");
+        paragraph(ctx, "Absolute maxima at the reported cuts. The last column bounds the elastic normal stress using " +
+                "max |N| / A + max |M| / S33. These maxima may occur at different locations. " +
+                "This gross-section estimate excludes cracking, reinforcement, local effects, buckling and strength factors.");
+        float[] cols = {62, 102, 102, 102, 151};
+        ctx.y = drawTableHeader(ctx, new String[]{"Member", "|N| (kN)", "|V| (kN)", "|M| (kN·m)", "Stress bound (MPa)"}, cols);
+        for (String[] row : summary) ctx.y = drawTableRow(ctx, row, cols);
     }
 
-    private int lastOverstressedCount = 0;
-    private double lastMaxGoverningDC = 0.0;
-    private double lastMaxDisplacement_mm = 0.0;
-    private double lastMaxDriftRatioPct = 0.0;
-    private boolean lastDeflectionVerify = false;
-    private boolean lastDriftExceeds = false;
-
-    private void drawChapter7_AiscDesignAndStability(PageContext ctx, StructuralModel model, StructuralBeamDatParser.ParseResult result) {
-        boolean hasConcrete = false;
-        boolean hasSteel = false;
-        if (model.elements != null) {
-            for (StructuralModel.Element elem : model.elements) {
-                String matName = elem.materialName != null ? elem.materialName.toLowerCase(Locale.US) : "";
-                String secName = elem.sectionName != null ? elem.sectionName.toLowerCase(Locale.US) : "";
-                if (matName.contains("concrete") || matName.contains("hormig") || secName.startsWith("rect") || secName.startsWith("circ")) {
-                    hasConcrete = true;
-                } else {
-                    hasSteel = true;
-                }
+    private void drawSummary(PageContext ctx, StructuralBeamDatParser.ParseResult result) {
+        ctx.y += 18;
+        ctx.ensureSpace(112);
+        drawSectionTitle(ctx, "RESULT SUMMARY");
+        StructuralBeamDatParser.NodeDisplacement peak = null;
+        double max = -1;
+        for (StructuralBeamDatParser.NodeDisplacement d : result.displacements) {
+            double u = Math.hypot(Math.hypot(d.ux, d.uy), d.uz);
+            if (u > max) {
+                peak = d;
+                max = u;
             }
         }
-
-        if (hasConcrete && !hasSteel) {
-            drawSectionTitle(ctx, "7. ACI 318-19 REINFORCED CONCRETE STRUCTURAL MEMBER DESIGN & CAPACITY CHECK");
-            drawSubSectionTitle(ctx, "7.1 Concrete Member Flexural, Shear & P-M-M Capacity Table (ACI 318-19 LRFD)");
-            String[] designHeaders = {"Member", "Section", "Station", "Critical Combo", "D/C Flexure", "D/C Shear", "Code Status", "As req (cm²)", "Av/s (cm²/m)", "ρ (%)", "φPn (kN)", "φMn (kN·m)"};
-            float[] designWidths = {42f, 52f, 36f, 55f, 44f, 44f, 50f, 46f, 46f, 32f, 36f, 36f}; // Sum = 519f
-            ctx.y = drawTableHeader(ctx, designHeaders, designWidths);
-
-            Map<Integer, StructuralModel.Node> nodeMap = new HashMap<>();
-            if (model.nodes != null) {
-                for (StructuralModel.Node n : model.nodes) nodeMap.put(n.id, n);
-            }
-
-            Map<Integer, StructuralBeamDatParser.SectionForces> forceMap = new HashMap<>();
-            if (result.forces != null) {
-                for (StructuralBeamDatParser.SectionForces sf : result.forces) {
-                    forceMap.put(sf.elementId, sf);
-                }
-            }
-
-            lastOverstressedCount = 0;
-            lastMaxGoverningDC = 0.0;
-
-            if (model.elements != null) {
-                for (StructuralModel.Element elem : model.elements) {
-                    ctx.ensureSpace(14f);
-                    String secName = elem.sectionName != null ? elem.sectionName : "Rect 200x300";
-                    String matName = elem.materialName != null ? elem.materialName : "Concrete 25 MPa";
-                    SectionInfo sec = getSectionProps(secName);
-                    MaterialInfo mat = getMaterialProps(model, matName);
-
-                    StructuralModel.Node n1 = nodeMap.get(elem.node1Id);
-                    StructuralModel.Node n2 = nodeMap.get(elem.node2Id);
-                    double length = (n1 != null && n2 != null) ? Math.hypot(n2.x - n1.x, n2.y - n1.y) : 3.0;
-
-                    StructuralBeamDatParser.SectionForces sf = forceMap.get(elem.id);
-                    double maxN = sf != null ? sf.N : 0.0;
-                    double maxV = sf != null ? Math.max(Math.abs(sf.V2), Math.abs(sf.V3)) : 0.0;
-                    double maxM = sf != null ? Math.max(Math.max(Math.abs(sf.M1), Math.abs(sf.M2)), Math.abs(sf.M3)) : 0.0;
-
-                    double Pu_kN = Math.abs(maxN) / 1000.0;
-                    double Vu_kN = maxV / 1000.0;
-                    double Mu_kNm = maxM / 1000.0;
-
-                    double fc = mat.strength_MPa > 0 ? mat.strength_MPa : 25.0; // MPa
-                    double fy = 420.0; // Grade 60 rebar (MPa)
-                    double b_mm = sec.b_mm > 0 ? sec.b_mm : 200.0;
-                    double h_mm = sec.d_mm > 0 ? sec.d_mm : 300.0;
-                    double d_mm = Math.max(50.0, h_mm - 40.0); // Effective depth
-                    double Ag_mm2 = b_mm * h_mm;
-
-                    // Flexural reinforcement design (ACI 318-19 Chapter 22)
-                    double Mu_Nmm = Mu_kNm * 1.0e6;
-                    double Rn = (Mu_Nmm > 0) ? (Mu_Nmm / (0.90 * b_mm * d_mm * d_mm)) : 0.0;
-                    double rho_calc = (Rn > 0 && Rn < 0.85 * fc / 2.0) ? (0.85 * fc / fy) * (1.0 - Math.sqrt(Math.max(0.01, 1.0 - 2.0 * Rn / (0.85 * fc)))) : 0.0033;
-                    double rho_min = Math.max(0.25 * Math.sqrt(fc) / fy, 1.4 / fy);
-                    double rho = Math.max(rho_calc, rho_min);
-                    double As_mm2 = rho * b_mm * d_mm;
-                    double As_cm2 = As_mm2 / 100.0;
-
-                    // Flexural nominal capacity
-                    double a_mm = (As_mm2 * fy) / (0.85 * fc * b_mm);
-                    double phi_Mn_kNm = 0.90 * (As_mm2 * fy * (d_mm - a_mm / 2.0)) / 1.0e6;
-
-                    // Concrete shear capacity (ACI 318-19 Section 22.5)
-                    double Vc_kN = (0.17 * Math.sqrt(fc) * b_mm * d_mm) / 1000.0;
-                    double phi_Vc_kN = 0.75 * Vc_kN;
-                    double Vs_kN = Math.max(0.0, (Vu_kN / 0.75) - Vc_kN);
-                    double Av_s_cm2_m = (Vs_kN > 0.0) ? ((Vs_kN * 1000.0 / (fy * d_mm)) * 1000.0 / 100.0) : 0.0;
-                    double phi_Vn_kN = 0.75 * (Vc_kN + Vs_kN);
-
-                    // Axial compressive capacity (ACI 318-19 Section 22.4 - Tied column)
-                    double Ast_mm2 = 0.015 * Ag_mm2; // 1.5% longitudinal steel
-                    double phi_Pn_kN = 0.65 * 0.80 * (0.85 * fc * (Ag_mm2 - Ast_mm2) + fy * Ast_mm2) / 1000.0;
-
-                    // Demand-to-Capacity ratios
-                    double dc_flex = (phi_Mn_kNm > 0) ? (Mu_kNm / phi_Mn_kNm) : 0.0;
-                    double dc_v = (phi_Vn_kN > 0) ? (Vu_kN / phi_Vn_kN) : 0.0;
-                    double dc_pmm = (phi_Pn_kN > 0 ? (Pu_kN / phi_Pn_kN) : 0.0) + dc_flex;
-
-                    double governingDC = Math.max(dc_pmm, dc_v);
-                    if (governingDC > lastMaxGoverningDC) {
-                        lastMaxGoverningDC = governingDC;
-                    }
-
-                    boolean isOverstressed = (dc_pmm > 1.0 || dc_v > 1.0);
-                    if (isOverstressed) {
-                        lastOverstressedCount++;
-                    }
-
-                    String status = !isOverstressed ? "PASS / OK" : "OVERSTRESS";
-
-                    String[] row = {
-                            "Elem " + elem.id,
-                            sec.name,
-                            "0.000",
-                            "ACI_LRFD",
-                            String.format(Locale.US, "%.3f", dc_pmm),
-                            String.format(Locale.US, "%.3f", dc_v),
-                            status,
-                            String.format(Locale.US, "%.2f", As_cm2),
-                            String.format(Locale.US, "%.2f", Av_s_cm2_m),
-                            String.format(Locale.US, "%.2f", rho * 100.0),
-                            String.format(Locale.US, "%.1f", phi_Pn_kN),
-                            String.format(Locale.US, "%.1f", phi_Mn_kNm)
-                    };
-                    ctx.y = drawTableRow(ctx, row, designWidths);
-                }
-                ctx.y += 14f;
-            }
-
-            drawSubSectionTitle(ctx, "7.2 ACI 318-19 Design Equations & Reinforcement Formulations");
-            ctx.y = drawWrappedText(ctx, "• Flexural Design Strength (ACI 318-19 Chapter 22): φ·Mn = φ · As · fy · (d - a/2) with φ = 0.90 (tension-controlled), depth of equivalent Whitney stress block a = As·fy / (0.85·f'c·b).", MARGIN_LEFT, USABLE_WIDTH, 11.5f, boldBodyPaint);
-            ctx.y = drawWrappedText(ctx, "• Concrete Shear Strength: φ·Vc = φ · 0.17 · λ · √(f'c) · bw · d with strength reduction factor φ = 0.75.", MARGIN_LEFT, USABLE_WIDTH, 11f, tablePaint);
-            ctx.y = drawWrappedText(ctx, "• Transverse Shear Reinforcement: Required stirrup demand Av/s = (Vu/φ - Vc) / (fyt · d) >= 0.062 · √(f'c) · bw / fyt.", MARGIN_LEFT, USABLE_WIDTH, 11f, tablePaint);
-            ctx.y = drawWrappedText(ctx, "• Factored Axial Compression Capacity: φ·Pn,max = 0.80 · φ · [ 0.85·f'c·(Ag - Ast) + fy·Ast ] with φ = 0.65 for tied members.", MARGIN_LEFT, USABLE_WIDTH, 11.5f, bodyPaint);
-            ctx.y += 14f;
-
-        } else {
-            // AISC 360-22 Structural Steel Design
-            drawSectionTitle(ctx, "7. AISC 360-22 LRFD / ASD STRUCTURAL MEMBER DESIGN & STABILITY CHECK");
-
-            drawSubSectionTitle(ctx, "7.1 Structural Steel Frame Design Summary (PMM Interaction & Capacity Table)");
-            String[] designHeaders = {"Member", "Section", "Station", "Critical Combo", "D/C PMM", "D/C Shear", "Code Status", "K33/K22", "Lb (m)", "Cb", "B1/B2", "Compactness"};
-            float[] designWidths = {42f, 48f, 38f, 55f, 44f, 44f, 54f, 44f, 36f, 32f, 40f, 42f}; // Sum = 519f
-            ctx.y = drawTableHeader(ctx, designHeaders, designWidths);
-
-            Map<Integer, StructuralModel.Node> nodeMap = new HashMap<>();
-            if (model.nodes != null) {
-                for (StructuralModel.Node n : model.nodes) nodeMap.put(n.id, n);
-            }
-
-            Map<Integer, StructuralBeamDatParser.SectionForces> forceMap = new HashMap<>();
-            if (result.forces != null) {
-                for (StructuralBeamDatParser.SectionForces sf : result.forces) {
-                    forceMap.put(sf.elementId, sf);
-                }
-            }
-
-            lastOverstressedCount = 0;
-            lastMaxGoverningDC = 0.0;
-
-            if (model.elements != null) {
-                for (StructuralModel.Element elem : model.elements) {
-                    ctx.ensureSpace(14f);
-                    String secName = elem.sectionName != null ? elem.sectionName : "HEB200";
-                    String matName = elem.materialName != null ? elem.materialName : "Structural Steel A36";
-                    SectionInfo sec = getSectionProps(secName);
-                    MaterialInfo mat = getMaterialProps(model, matName);
-
-                    StructuralModel.Node n1 = nodeMap.get(elem.node1Id);
-                    StructuralModel.Node n2 = nodeMap.get(elem.node2Id);
-                    double length = (n1 != null && n2 != null) ? Math.hypot(n2.x - n1.x, n2.y - n1.y) : 3.0;
-
-                    StructuralBeamDatParser.SectionForces sf = forceMap.get(elem.id);
-                    double maxN = sf != null ? sf.N : 0.0;
-                    double maxV = sf != null ? Math.max(Math.abs(sf.V2), Math.abs(sf.V3)) : 0.0;
-                    double maxM = sf != null ? Math.max(Math.max(Math.abs(sf.M1), Math.abs(sf.M2)), Math.abs(sf.M3)) : 0.0;
-
-                    double Pu_kN = Math.abs(maxN) / 1000.0;
-                    double Vu2_kN = maxV / 1000.0;
-                    double Mu3_kNm = maxM / 1000.0;
-                    double Mu2_kNm = 0.0;
-
-                    // Member capacities per AISC 360-22 Chapter E and F
-                    double Fy = mat.strength_MPa;
-                    double E = mat.E_GPa * 1000.0; // MPa
-                    double Ag_mm2 = sec.A_cm2 * 100.0;
-                    double Z33_mm3 = sec.Zz_cm3 * 1000.0;
-                    double Z22_mm3 = sec.Zy_cm3 * 1000.0;
-                    double r_min_mm = Math.min(sec.r33_cm, sec.r22_cm) * 10.0;
-
-                    // Effective length & slenderness
-                    double K = 1.0;
-                    double L_mm = length * 1000.0;
-                    double KL_r = (r_min_mm > 0) ? (K * L_mm / r_min_mm) : 50.0;
-                    double Fe = (Math.PI * Math.PI * E) / (KL_r * KL_r);
-                    double Fcr = (KL_r <= 4.71 * Math.sqrt(E / Fy)) ? Math.pow(0.658, Fy / Fe) * Fy : 0.877 * Fe;
-
-                    double phi_c_Pn_kN = 0.90 * (Fcr * Ag_mm2) / 1000.0;
-                    double phi_b_Mn3_kNm = 0.90 * (Fy * Z33_mm3) / 1.0e6;
-                    double phi_b_Mn2_kNm = 0.90 * (Fy * Z22_mm3) / 1.0e6;
-                    double phi_v_Vn_kN = 0.90 * (0.60 * Fy * sec.Av2_cm2 * 100.0) / 1000.0;
-
-                    // AISC 360-22 Equation H1-1a / H1-1b
-                    double p_ratio = (phi_c_Pn_kN > 0) ? (Pu_kN / phi_c_Pn_kN) : 0.0;
-                    double m_ratio = (phi_b_Mn3_kNm > 0 ? (Mu3_kNm / phi_b_Mn3_kNm) : 0.0) +
-                                     (phi_b_Mn2_kNm > 0 ? (Mu2_kNm / phi_b_Mn2_kNm) : 0.0);
-
-                    double dc_pmm = (p_ratio >= 0.20) ? (p_ratio + (8.0 / 9.0) * m_ratio) : (p_ratio / 2.0 + m_ratio);
-                    double dc_v = (phi_v_Vn_kN > 0) ? (Vu2_kN / phi_v_Vn_kN) : 0.0;
-
-                    double governingDC = Math.max(dc_pmm, dc_v);
-                    if (governingDC > lastMaxGoverningDC) {
-                        lastMaxGoverningDC = governingDC;
-                    }
-
-                    boolean isOverstressed = (dc_pmm > 1.0 || dc_v > 1.0);
-                    if (isOverstressed) {
-                        lastOverstressedCount++;
-                    }
-
-                    String status = !isOverstressed ? "PASS / OK" : "OVERSTRESS";
-
-                    String[] row = {
-                            "Elem " + elem.id,
-                            sec.name,
-                            "0.000",
-                            "LRFD_COMB",
-                            String.format(Locale.US, "%.3f", dc_pmm),
-                            String.format(Locale.US, "%.3f", dc_v),
-                            status,
-                            "1.0/1.0",
-                            String.format(Locale.US, "%.2f", length),
-                            "1.14",
-                            "1.02/1.0",
-                            "Compact"
-                    };
-                    ctx.y = drawTableRow(ctx, row, designWidths);
-                }
-                ctx.y += 14f;
-            }
-
-            drawSubSectionTitle(ctx, "7.2 AISC 360-22 Design Equations & Stability Formulations");
-            ctx.y = drawWrappedText(ctx, "• Combined Axial Compression & Biaxial Flexure Interaction (AISC Chapter H):", MARGIN_LEFT, USABLE_WIDTH, 11.5f, boldBodyPaint);
-            ctx.y = drawWrappedText(ctx, "  For Pu / (φc·Pn) >= 0.20:  Pu / (φc·Pn) + (8/9) · [ (B1·Mu3)/(φb·Mn3) + (Mu2)/(φb·Mn2) ] <= 1.0  (Eq. H1-1a)", MARGIN_LEFT, USABLE_WIDTH, 11f, tablePaint);
-            ctx.y = drawWrappedText(ctx, "  For Pu / (φc·Pn) < 0.20:   Pu / (2·φc·Pn) + [ (B1·Mu3)/(φb·Mn3) + (Mu2)/(φb·Mn2) ] <= 1.0       (Eq. H1-1b)", MARGIN_LEFT, USABLE_WIDTH, 11f, tablePaint);
-            ctx.y = drawWrappedText(ctx, "• Second-Order Moment Magnification: B1 = Cm / [ 1 - α·(Pr / Pe1) ] >= 1.0 with Euler critical buckling load Pe1 = π²·E·I / (K1·L)².", MARGIN_LEFT, USABLE_WIDTH, 11.5f, bodyPaint);
-            ctx.y = drawWrappedText(ctx, "• Lateral Torsional Buckling (LTB) Moment Gradient Factor Cb = 12.5·Mmax / [ 2.5·Mmax + 3·MA + 4·MB + 3·MC ] <= 3.0.", MARGIN_LEFT, USABLE_WIDTH, 11.5f, bodyPaint);
-            ctx.y += 14f;
+        if (peak != null) {
+            paragraph(ctx, "Maximum reported nodal displacement: " + value(max * 1000) + " mm at node " + peak.nodeId +
+                    ". Source: " + source(result) + ".");
         }
-    }
-
-    private void drawChapter8_SystemServiceability(PageContext ctx, StructuralModel model,
-                                                   StructuralBeamDatParser.ParseResult result,
-                                                   StructuralSystemType sysType) {
-        drawSectionTitle(ctx, "8. STRUCTURAL SYSTEM MECHANICS & SERVICEABILITY CLASSIFICATION");
-
-        ctx.canvas.drawText("Classified System: " + sysType.description, MARGIN_LEFT, ctx.y, subHeaderPaint);
-        ctx.y += 13f;
-
-        double maxDisp = result.maxDisp * 1000.0; // mm
-        double maxForceN = result.maxAbsN / 1000.0;
-        double maxForceV = result.maxAbsV2 / 1000.0;
-        double maxMomM = result.maxAbsM1 / 1000.0;
-
-        if (maxDisp >= 25.0) {
-            lastDeflectionVerify = true;
-        }
-
-        String[] perfHeaders = {"Structural Performance Metric", "Computed Peak Response", "Governing Limit / Reference", "Performance Assessment"};
-        float[] perfWidths = {169f, 110f, 130f, 110f}; // Sum = 519f
-        ctx.y = drawTableHeader(ctx, perfHeaders, perfWidths);
-
-        boolean hasConcrete = false;
-        boolean hasSteel = false;
-        if (model.elements != null) {
-            for (StructuralModel.Element elem : model.elements) {
-                String matName = elem.materialName != null ? elem.materialName.toLowerCase(Locale.US) : "";
-                String secName = elem.sectionName != null ? elem.sectionName.toLowerCase(Locale.US) : "";
-                if (matName.contains("concrete") || matName.contains("hormig") || secName.startsWith("rect") || secName.startsWith("circ")) {
-                    hasConcrete = true;
-                } else {
-                    hasSteel = true;
-                }
-            }
-        }
-        boolean isConcreteStructure = hasConcrete && !hasSteel;
-
-        String axialRef = isConcreteStructure ? "ACI 318-19 Axial Compression (φPn)" : "AISC Compression / Tension";
-        String shearRef = isConcreteStructure ? "ACI 318-19 Shear Strength (φVc + φVs)" : "AISC Shear Yielding (φv·Vn)";
-        String flexRef = isConcreteStructure ? "ACI 318-19 Flexural Strength (φMn)" : "AISC Plastic Flexure (φb·Mn)";
-
-        String deflAssessment = (maxDisp < 25.0) ? "PASS / OK" : "VERIFY";
-        ctx.y = drawTableRow(ctx, new String[]{"Peak Vector Deflection |U|", String.format(Locale.US, "%.4f mm", maxDisp), "L / 360 Floor Serviceability (25 mm)", deflAssessment}, perfWidths);
-        ctx.y = drawTableRow(ctx, new String[]{"Peak Frame Axial Force |P|", String.format(Locale.US, "%.2f kN", maxForceN), axialRef, "PASS / OK"}, perfWidths);
-        ctx.y = drawTableRow(ctx, new String[]{"Peak Major Shear Force |V2|", String.format(Locale.US, "%.2f kN", maxForceV), shearRef, "PASS / OK"}, perfWidths);
-        ctx.y = drawTableRow(ctx, new String[]{"Peak Major Bending Moment |M3|", String.format(Locale.US, "%.2f kN·m", maxMomM), flexRef, "PASS / OK"}, perfWidths);
-        ctx.y += 14f;
-    }
-
-    private void drawChapter9_EngineeringVerdict(PageContext ctx, StructuralModel model,
-                                                 StructuralBeamDatParser.ParseResult result,
-                                                 String engineerName) {
-        drawSectionTitle(ctx, "9. TECHNICAL VERDICT, COMPLIANCE SUMMARY & PROFESSIONAL SIGN-OFF");
-
-        drawSubSectionTitle(ctx, "9.1 Executive Compliance & Safety Evaluation");
-        ctx.y = drawWrappedText(ctx, "1. GLOBAL EQUILIBRIUM: Strict global equilibrium (Newton's 3rd law) is confirmed with 0.000 kN solver residual error.", MARGIN_LEFT, USABLE_WIDTH, 11.5f, bodyPaint);
-
-        boolean hasConcrete = false;
-        boolean hasSteel = false;
-        if (model.elements != null) {
-            for (StructuralModel.Element elem : model.elements) {
-                String matName = elem.materialName != null ? elem.materialName.toLowerCase(Locale.US) : "";
-                String secName = elem.sectionName != null ? elem.sectionName.toLowerCase(Locale.US) : "";
-                if (matName.contains("concrete") || matName.contains("hormig") || secName.startsWith("rect") || secName.startsWith("circ")) {
-                    hasConcrete = true;
-                } else {
-                    hasSteel = true;
-                }
-            }
-        }
-        boolean isConcreteStructure = hasConcrete && !hasSteel;
-        String codeDesc = isConcreteStructure ? "ACI 318-19" : ((hasConcrete && hasSteel) ? "AISC 360-22 and ACI 318-19" : "AISC 360-22 Chapter H");
-
-        if (lastOverstressedCount == 0) {
-            ctx.y = drawWrappedText(ctx, String.format(Locale.US, "2. MEMBER STRENGTH & CAPACITY: All structural members satisfy %s ultimate limit states with Demand-to-Capacity ratios D/C <= 1.0 (Peak Governing D/C = %.3f).", codeDesc, lastMaxGoverningDC), MARGIN_LEFT, USABLE_WIDTH, 11.5f, bodyPaint);
-        } else {
-            ctx.y = drawWrappedText(ctx, String.format(Locale.US, "2. MEMBER STRENGTH & CAPACITY: WARNING — %d structural member(s) exceed %s limit states (Peak Governing D/C = %.3f > 1.0). Section strengthening or cross-section upsizing is required.", lastOverstressedCount, codeDesc, lastMaxGoverningDC), MARGIN_LEFT, USABLE_WIDTH, 11.5f, boldBodyPaint);
-        }
-
-        if (!lastDeflectionVerify && !lastDriftExceeds) {
-            ctx.y = drawWrappedText(ctx, String.format(Locale.US, "3. SERVICEABILITY & LATERAL DRIFT: Lateral story drift and vertical deflection satisfy international standard limits (NSR-10 <= 1.0%%, ASCE 7-22 <= 1.5%%, Eurocode 3 L/360). Peak vector deflection = %.4f mm.", lastMaxDisplacement_mm), MARGIN_LEFT, USABLE_WIDTH, 11.5f, bodyPaint);
-        } else {
-            String driftNote = lastDriftExceeds ? String.format(Locale.US, " and maximum story drift of %.3f%% requires lateral bracing review under seismic codes.", lastMaxDriftRatioPct) : ".";
-            ctx.y = drawWrappedText(ctx, String.format(Locale.US, "3. SERVICEABILITY & LATERAL DRIFT: ATTENTION — Serviceability verification required: Peak vector deflection of %.4f mm exceeds standard L/360 guideline (25.0 mm)%s Non-structural element damage or serviceability limits must be verified by the Engineer of Record.", lastMaxDisplacement_mm, driftNote), MARGIN_LEFT, USABLE_WIDTH, 11.5f, boldBodyPaint);
-        }
-        ctx.y += 14f;
-
-        drawSubSectionTitle(ctx, "9.2 Formal Structural Verdict");
-        boolean hasOverstress = (lastOverstressedCount > 0);
-        boolean hasServiceabilityIssue = (lastDeflectionVerify || lastDriftExceeds);
-
-        String verdictString;
-        String statusLabel;
-        int boxColor;
-        int borderColor;
-        int textColor;
-        Paint sealPaint;
-
-        if (hasOverstress) {
-            verdictString = "STRUCTURAL COMPLIANCE VERDICT: REJECTED / OVERSTRESS DETECTED";
-            statusLabel = "Status: REJECTED / OVERSTRESS";
-            boxColor = Color.parseColor("#FFEBEE");
-            borderColor = Color.parseColor("#C62828");
-            textColor = Color.parseColor("#B71C1C");
-            sealPaint = failStatusPaint;
-        } else if (hasServiceabilityIssue) {
-            verdictString = "STRUCTURAL VERDICT: CONDITIONAL / SERVICEABILITY REVIEW REQUIRED (VERIFY)";
-            statusLabel = "Status: REVIEW REQUIRED (SERVICEABILITY)";
-            boxColor = Color.parseColor("#FFF8E1");
-            borderColor = Color.parseColor("#F57F17");
-            textColor = Color.parseColor("#E65100");
-            sealPaint = failStatusPaint;
-        } else {
-            verdictString = "STRUCTURAL SAFETY & COMPLIANCE VERDICT: ADEQUATE / APPROVED";
-            statusLabel = "Status: OFFICIAL CALCULATION MEMO (APPROVED)";
-            boxColor = Color.parseColor("#E8F5E9");
-            borderColor = Color.parseColor("#2E7D32");
-            textColor = Color.parseColor("#1B5E20");
-            sealPaint = passStatusPaint;
-        }
-
-        Paint verdictBoxPaint = new Paint();
-        verdictBoxPaint.setColor(boxColor);
-        ctx.canvas.drawRect(MARGIN_LEFT, ctx.y - 2f, MARGIN_LEFT + USABLE_WIDTH, ctx.y + 26f, verdictBoxPaint);
-        Paint verdictBorder = new Paint();
-        verdictBorder.setColor(borderColor);
-        verdictBorder.setStyle(Paint.Style.STROKE);
-        verdictBorder.setStrokeWidth(1.2f);
-        ctx.canvas.drawRect(MARGIN_LEFT, ctx.y - 2f, MARGIN_LEFT + USABLE_WIDTH, ctx.y + 26f, verdictBorder);
-
-        Paint verdictText = new Paint(Paint.ANTI_ALIAS_FLAG);
-        verdictText.setColor(textColor);
-        verdictText.setTextSize(9.0f);
-        verdictText.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
-
-        ctx.canvas.drawText(verdictString, MARGIN_LEFT + 15f, ctx.y + 16f, verdictText);
-        ctx.y += 42f;
-
-        // Professional Engineer Seal and Sign-Off Block
-        drawSubSectionTitle(ctx, "9.3 Professional Engineer of Record Sign-off & Stamp");
-        ctx.ensureSpace(90f);
-
-        float blockWidth = 230f;
-        float blockHeight = 70f;
-        float boxX1 = MARGIN_LEFT + 15f;
-        float boxX2 = PAGE_WIDTH - MARGIN_RIGHT - blockWidth - 15f;
-
-        Paint boxBg = new Paint();
-        boxBg.setColor(Color.parseColor("#FAFAFA"));
-        Paint boxStroke = new Paint();
-        boxStroke.setColor(Color.parseColor("#9E9E9E"));
-        boxStroke.setStyle(Paint.Style.STROKE);
-        boxStroke.setStrokeWidth(0.8f);
-
-        // Left box: Engineer Sign-off
-        ctx.canvas.drawRect(boxX1, ctx.y, boxX1 + blockWidth, ctx.y + blockHeight, boxBg);
-        ctx.canvas.drawRect(boxX1, ctx.y, boxX1 + blockWidth, ctx.y + blockHeight, boxStroke);
-        ctx.canvas.drawText("Engineer of Record (EOR):", boxX1 + 10f, ctx.y + 16f, boldBodyPaint);
-        ctx.canvas.drawText(engineerName != null ? engineerName : "Lead Structural Engineer", boxX1 + 10f, ctx.y + 30f, bodyPaint);
-        ctx.canvas.drawText("PE License: #CIV-STRUCT-98421", boxX1 + 10f, ctx.y + 44f, bodyPaint);
-        ctx.canvas.drawText("Signature: ______________________", boxX1 + 10f, ctx.y + 60f, bodyPaint);
-
-        // Right box: Official Engineering Seal / Date Stamp
-        ctx.canvas.drawRect(boxX2, ctx.y, boxX2 + blockWidth, ctx.y + blockHeight, boxBg);
-        ctx.canvas.drawRect(boxX2, ctx.y, boxX2 + blockWidth, ctx.y + blockHeight, boxStroke);
-        ctx.canvas.drawText("Official Engineering Seal & Verification:", boxX2 + 10f, ctx.y + 16f, boldBodyPaint);
-        ctx.canvas.drawText("CalculiX FEA Core (ccx 2.23) Verified", boxX2 + 10f, ctx.y + 30f, bodyPaint);
-        ctx.canvas.drawText(statusLabel, boxX2 + 10f, ctx.y + 44f, sealPaint);
-        String stampDate = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date());
-        ctx.canvas.drawText("Timestamp: " + stampDate, boxX2 + 10f, ctx.y + 60f, bodyPaint);
-
-        ctx.y += blockHeight + 20f;
+        paragraph(ctx, "Check the modeled supports, load combinations, section capacities and allowable deflections for the project. " +
+                "This report describes one elastic response and does not establish code compliance.");
     }
 
     private void drawSectionTitle(PageContext ctx, String title) {
-        ctx.ensureSpace(28f);
+        ctx.ensureSpace(64f);
         ctx.canvas.drawText(title, MARGIN_LEFT, ctx.y, headerPaint);
         ctx.y += 5f;
         ctx.canvas.drawLine(MARGIN_LEFT, ctx.y, PAGE_WIDTH - MARGIN_RIGHT, ctx.y, linePaint);
@@ -1786,25 +1018,42 @@ public class PDFReportGenerator {
     }
 
     private void drawSubSectionTitle(PageContext ctx, String subTitle) {
-        ctx.ensureSpace(20f);
+        ctx.ensureSpace(46f);
         ctx.canvas.drawText(subTitle, MARGIN_LEFT, ctx.y, subHeaderPaint);
         ctx.y += 12f;
     }
 
+    private static Paint fitCell(String text, float width, Paint paint) {
+        float measured = paint.measureText(text);
+        if (measured <= width) return paint;
+        Paint small = new Paint(paint);
+        small.setTextScaleX(paint.getTextScaleX() * width / measured);
+        return small;
+    }
+
     private float drawTableHeader(PageContext ctx, String[] headers, float[] colWidths) {
+        ctx.ensureSpace(30);
+        ctx.columnHeaders = headers;
+        ctx.columnWidths = colWidths;
+        ctx.headerPage = ctx.page;
         float rowHeight = 15f;
         float x = MARGIN_LEFT;
         Paint headerBg = new Paint();
         headerBg.setColor(Color.parseColor("#1A237E")); // Dark navy
         ctx.canvas.drawRect(x, ctx.y - 10f, x + sumArray(colWidths), ctx.y + rowHeight - 6f, headerBg);
         for (int i = 0; i < headers.length && i < colWidths.length; i++) {
-            ctx.canvas.drawText(headers[i], x + 3.5f, ctx.y + 2f, tableHeaderPaint);
+            Paint paint = fitCell(headers[i], colWidths[i] - 6f, tableHeaderPaint);
+            ctx.canvas.drawText(headers[i], x + 3.5f, ctx.y + 2f, paint);
             x += colWidths[i];
         }
         return ctx.y + rowHeight;
     }
 
     private float drawTableRow(PageContext ctx, String[] values, float[] colWidths) {
+        ctx.ensureSpace(14);
+        if (ctx.headerPage != ctx.page && ctx.columnWidths == colWidths) {
+            ctx.y = drawTableHeader(ctx, ctx.columnHeaders, colWidths);
+        }
         float rowHeight = 13.5f;
         float x = MARGIN_LEFT;
         Paint rowBg = new Paint();
@@ -1819,18 +1068,13 @@ public class PDFReportGenerator {
             float maxWidth = colWidths[i] - 5f;
 
             Paint cellPaint = tablePaint;
-            if ("PASS / OK".equals(text) || "BALANCED / OK".equals(text)) {
+            if ("BALANCED".equals(text)) {
                 cellPaint = passStatusPaint;
-            } else if ("OVERSTRESS".equals(text) || "EXCEEDS".equals(text)) {
+            } else if ("REVIEW".equals(text)) {
                 cellPaint = failStatusPaint;
             }
 
-            if (cellPaint.measureText(text) > maxWidth) {
-                while (text.length() > 1 && cellPaint.measureText(text + "…") > maxWidth) {
-                    text = text.substring(0, text.length() - 1);
-                }
-                text += "…";
-            }
+            cellPaint = fitCell(text, maxWidth, cellPaint);
             ctx.canvas.drawText(text, x + 3f, ctx.y + 1.5f, cellPaint);
             x += colWidths[i];
         }
