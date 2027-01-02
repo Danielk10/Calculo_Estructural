@@ -643,7 +643,7 @@ public class TerminalFragment extends Fragment {
         File stepFile = new File(destDir, stepFileName);
 
         sb.append("Step 1: Preparing STEP file... ");
-        String assetPath = "data/data/com.diamon.civil/files/usr/share/opencascade/data/step/" + stepFileName;
+        String assetPath = "step/" + stepFileName;
         try (InputStream is = requireContext().getAssets().open(assetPath);
              FileOutputStream os = new FileOutputStream(stepFile)) {
             byte[] buffer = new byte[1024];

@@ -21,7 +21,8 @@ public class SimulationTestManager {
             report.append("OK: cantilever.geo generated\n");
 
             // 2. Execute Gmsh
-            File gmsh = new File(nativeLibDir, "libgmsh.so");
+            File gmsh = new File(nativeLibDir, "libgmsh_bin.so");
+            if (!gmsh.exists()) gmsh = new File(nativeLibDir, "libgmsh.so");
             if (!gmsh.exists()) gmsh = new File(new File(workDir, "usr/bin"), "gmsh");
             if (!gmsh.exists() && workDir.getParentFile() != null) gmsh = new File(new File(workDir.getParentFile(), "usr/bin"), "gmsh");
             if (!gmsh.exists()) gmsh = new File("/usr/bin/gmsh");
@@ -35,7 +36,8 @@ public class SimulationTestManager {
             com.diamon.civil.solids.engine.SolidInpAssembler.assemble(workDir, "cantilever", "Steel", 210000.0, 0.3, -100.0, "Fixed", "Loaded");
 
             // 3. Execute CalculiX
-            File ccx = new File(nativeLibDir, "libccx.so");
+            File ccx = new File(nativeLibDir, "libccx_bin.so");
+            if (!ccx.exists()) ccx = new File(nativeLibDir, "libccx.so");
             if (!ccx.exists()) ccx = new File(new File(workDir, "usr/bin"), "ccx");
             if (!ccx.exists() && workDir.getParentFile() != null) ccx = new File(new File(workDir.getParentFile(), "usr/bin"), "ccx");
             if (!ccx.exists()) {
@@ -78,15 +80,9 @@ public class SimulationTestManager {
             File parentDir = workDir.getParentFile();
             String usrLib = (parentDir != null ? parentDir.getAbsolutePath() + "/usr/lib:" : "") + workDir.getAbsolutePath() + "/usr/lib:";
             String usrBin = (parentDir != null ? parentDir.getAbsolutePath() + "/usr/bin:" : "") + workDir.getAbsolutePath() + "/usr/bin:";
-            env.put("LD_LIBRARY_PATH", usrLib + (nativeLibDir != null ? nativeLibDir.getAbsolutePath() : ""));
-            env.put("PATH", usrBin + System.getenv("PATH"));
-            // libgmsh necesita __muldc3/__mulsc3, que aporta este shim.
-            if (nativeLibDir != null) {
-                File complexShim = new File(nativeLibDir, "libgmsh_complex_shim.so");
-                if (complexShim.exists()) {
-                    env.put("LD_PRELOAD", complexShim.getAbsolutePath());
-                }
-            }
+            env.put("LD_LIBRARY_PATH", (nativeLibDir != null ? nativeLibDir.getAbsolutePath() + ":" : "") + usrLib);
+            env.put("PATH", (nativeLibDir != null ? nativeLibDir.getAbsolutePath() + ":" : "") + usrBin + System.getenv("PATH"));
+            env.remove("LD_PRELOAD");
             String numCores = String.valueOf(Runtime.getRuntime().availableProcessors());
             env.put("OMP_NUM_THREADS", numCores);
             env.put("OPENBLAS_NUM_THREADS", numCores);

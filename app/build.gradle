@@ -11,9 +11,17 @@ if (keystorePropertiesFile.exists()) {
     }
 }
 
+def outBase = providers.environmentVariable('CALCULIX_GRADLE_BUILD_DIR')
+    .orElse('/tmp/cae-android-build/calculoestructural').get()
+def caeBuildRoot = providers.environmentVariable('CAE_BUILD_ROOT')
+    .orElse('/tmp/cae-android').get()
+def nativeAbis = providers.gradleProperty('abis')
+    .orElse('arm64-v8a').get().split(',').collect { it.trim() }.findAll { !it.isEmpty() }
+def runtimeFile = new File("${outBase}/app/generated/runtime")
+
 android {
     // Redirect build directory to /tmp
-    project.layout.buildDirectory.set(file("/tmp/calculoestructural_build"))
+    project.layout.buildDirectory.set(file("${outBase}/app"))
 
     namespace 'com.diamon.civil'
     compileSdk 37
@@ -28,9 +36,15 @@ android {
         versionName "0.4.7"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
-        ndkVersion "30.0.14904198"
+        ndkVersion "30.0.16248370"
         ndk {
-            abiFilters "arm64-v8a"
+            abiFilters.addAll(nativeAbis)
+        }
+        externalNativeBuild {
+            cmake {
+                arguments "-DCAE_RUNTIME_JNILIBS_DIR=${runtimeFile.absolutePath}/jniLibs",
+                          "-DCAE_PREFIX_ROOT=${caeBuildRoot}/prefix"
+            }
         }
     }
 
@@ -71,21 +85,36 @@ android {
         cmake {
             path file('src/main/cpp/CMakeLists.txt')
             version '4.1.2'
+            buildStagingDirectory file("${outBase}/cxx")
         }
     }
     buildFeatures {
         viewBinding true
         compose true
     }
+    sourceSets.main {
+        jniLibs.srcDir(new File(runtimeFile, 'jniLibs'))
+        assets.srcDir(new File(runtimeFile, 'assets'))
+    }
     packaging {
         jniLibs {
             useLegacyPackaging = true
+            // Todos los ELF ya salen depurados y auditados (16 KiB) por package-calculix.py
+            keepDebugSymbols += ['**/*.so']
         }
-        doNotStrip "**/*.so"
     }
     testOptions {
         unitTests.returnDefaultValues = true
     }
+}
+
+def skipRuntime = providers.gradleProperty('skipRuntime').orElse('false').get().toBoolean()
+if (!skipRuntime) {
+    def collectRuntime = tasks.register('collectRuntime', Exec) {
+        workingDir rootDir
+        commandLine(['python3', 'tools/ndk/package-calculix.py', runtimeFile.absolutePath] + nativeAbis)
+    }
+    tasks.named('preBuild').configure { dependsOn(collectRuntime) }
 }
 
 dependencies {

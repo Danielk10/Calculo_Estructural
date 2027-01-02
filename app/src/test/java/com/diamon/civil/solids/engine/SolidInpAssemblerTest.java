@@ -80,7 +80,8 @@ public class SolidInpAssemblerTest {
         File workDir = tempFolder.newFolder("work_step");
         
         // 1. Copy sample STEP file from assets to temporary work dir
-        File stepAsset = new File("/home/danielpdiamon/Calculo_Estructural/app/src/main/assets/data/data/com.diamon.civil/files/usr/share/opencascade/data/step/linkrods.step");
+        File stepAsset = new File("src/main/assets/step/linkrods.step");
+        if (!stepAsset.exists()) stepAsset = new File("app/src/main/assets/step/linkrods.step");
         assertTrue("STEP asset file should exist", stepAsset.exists());
         File tempStep = new File(workDir, "linkrods.step");
         Files.copy(stepAsset.toPath(), tempStep.toPath());
@@ -131,7 +132,8 @@ public class SolidInpAssemblerTest {
         File workDir = tempFolder.newFolder("work_bracket");
         
         // 1. Copy sample STEP file from assets to temporary work dir
-        File stepAsset = new File("/home/danielpdiamon/Calculo_Estructural/app/src/main/assets/data/data/com.diamon.civil/files/usr/share/opencascade/data/step/bracket_simple.step");
+        File stepAsset = new File("src/main/assets/step/bracket_simple.step");
+        if (!stepAsset.exists()) stepAsset = new File("app/src/main/assets/step/bracket_simple.step");
         assertTrue("STEP asset file should exist", stepAsset.exists());
         File tempStep = new File(workDir, "bracket.step");
         Files.copy(stepAsset.toPath(), tempStep.toPath());

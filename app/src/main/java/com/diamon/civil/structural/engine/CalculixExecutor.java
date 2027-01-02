@@ -57,7 +57,11 @@ public class CalculixExecutor {
         Process p = currentProcess;
         if (p != null) {
             try {
-                p.destroyForcibly();
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                    p.destroyForcibly();
+                } else {
+                    p.destroy();
+                }
             } catch (Exception ignored) {}
             currentProcess = null;
         }
@@ -65,7 +69,16 @@ public class CalculixExecutor {
 
     public boolean isRunning() {
         Process p = currentProcess;
-        return p != null && p.isAlive();
+        if (p == null) return false;
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            return p.isAlive();
+        }
+        try {
+            p.exitValue();
+            return false;
+        } catch (IllegalThreadStateException e) {
+            return true;
+        }
     }
 
     public native boolean convertFrdToGlb(String inputPath, String outputPath, float deformationScale, boolean isSphere);
@@ -133,10 +146,18 @@ public class CalculixExecutor {
 
     public String executeBinaryWithStreaming(String binaryName, OutputListener listener, String input, int numThreads, String... args) {
         File binary = null;
-        File packagedBinary = nativeLibDir != null ? new File(nativeLibDir, "lib" + binaryName + ".so") : null;
-        if (packagedBinary != null && packagedBinary.exists()) {
-            binary = packagedBinary;
-        } else if (filesDir != null) {
+        if (nativeLibDir != null) {
+            File packagedBin = new File(nativeLibDir, "lib" + binaryName + "_bin.so");
+            if (packagedBin.exists()) {
+                binary = packagedBin;
+            } else {
+                File packagedLegacy = new File(nativeLibDir, "lib" + binaryName + ".so");
+                if (packagedLegacy.exists()) {
+                    binary = packagedLegacy;
+                }
+            }
+        }
+        if ((binary == null || !binary.exists()) && filesDir != null) {
             File binInFiles = new File(new File(filesDir, "usr/bin"), binaryName);
             if (binInFiles.exists()) {
                 binary = binInFiles;
@@ -187,58 +208,53 @@ public class CalculixExecutor {
             File usrLib = filesDir != null ? new File(filesDir, "usr/lib") : null;
             File usrBin = filesDir != null ? new File(filesDir, "usr/bin") : null;
 
-            // Critical TCL/TK environment for DRAWEXE headless execution
+            // Tcl 8.6.19 (sin Tk ni X11) para DRAWEXE -b headless y tclsh
             if (usrLib != null && new File(usrLib, "tcl8.6").exists()) {
-                env.put("TCL_LIBRARY", new File(usrLib, "tcl8.6").getAbsolutePath());
-                env.put("TK_LIBRARY", new File(usrLib, "tk8.6").getAbsolutePath());
-                env.put("TCLLIBPATH", String.format("%s %s %s",
-                        usrLib.getAbsolutePath(),
-                        new File(usrLib, "tcl8.6").getAbsolutePath(),
-                        new File(usrLib, "tk8.6").getAbsolutePath()));
+                String tclLibPath = new File(usrLib, "tcl8.6").getAbsolutePath();
+                env.put("TCL_LIBRARY", tclLibPath);
+                env.put("TCLLIBPATH", tclLibPath);
             }
 
+            // Open CASCADE 8.0.2 completo (DRAWEXE -b headless + GLTF + VTK)
             if (filesDir != null) {
-                File occtResources = new File(filesDir, "usr/share/opencascade/resources");
-                if (occtResources.exists()) {
-                    env.put("CASROOT", new File(filesDir, "usr/share/opencascade").getAbsolutePath());
+                File casRoot = new File(filesDir, "usr/share/opencascade");
+                File occtResources = new File(casRoot, "resources");
+                File drawRes = new File(occtResources, "DrawResources");
+                if (drawRes.exists()) {
+                    env.put("CASROOT", casRoot.getAbsolutePath());
                     env.put("CSF_OCCTResourcePath", occtResources.getAbsolutePath());
-                    env.put("CSF_DrawPluginDefaults", new File(occtResources, "DrawResources").getAbsolutePath());
+                    env.put("DRAWHOME", drawRes.getAbsolutePath());
+                    env.put("DRAWDEFAULT", new File(drawRes, "DrawDefault").getAbsolutePath());
+                    env.put("CSF_DrawPluginDefaults", drawRes.getAbsolutePath());
+                    env.put("CSF_DrawDefaults", drawRes.getAbsolutePath());
                 }
+                File vtkProj = new File(filesDir, "usr/share/vtk-9.7/proj");
+                if (vtkProj.isDirectory()) {
+                    env.put("PROJ_DATA", vtkProj.getAbsolutePath());
+                    env.put("PROJ_LIB", vtkProj.getAbsolutePath());
+                }
+                File tmpDir = new File(filesDir, "tmp");
+                if (!tmpDir.exists()) tmpDir.mkdirs();
+                env.put("TMPDIR", tmpDir.getAbsolutePath());
+                env.put("HOME", filesDir.getAbsolutePath());
             }
 
             // Force headless mode by ensuring DISPLAY is absent
             env.remove("DISPLAY");
-
-            // LD_PRELOAD: desactiva fdsan (evita abortos de DRAWEXE en Android 11+)
-            // y aporta __muldc3/__mulsc3, que libgmsh exige y bionic no exporta.
-            if (nativeLibDir != null) {
-                StringBuilder preload = new StringBuilder();
-                File fdsanBypass = new File(nativeLibDir, "libfdsan_bypass.so");
-                if (fdsanBypass.exists()) {
-                    preload.append(fdsanBypass.getAbsolutePath());
-                }
-                File complexShim = new File(nativeLibDir, "libgmsh_complex_shim.so");
-                if (complexShim.exists()) {
-                    if (preload.length() > 0) preload.append(' ');
-                    preload.append(complexShim.getAbsolutePath());
-                }
-                if (preload.length() > 0) {
-                    env.put("LD_PRELOAD", preload.toString());
-                }
-            }
+            env.remove("LD_PRELOAD");
 
             String currentLdPath = System.getenv("LD_LIBRARY_PATH");
             if (currentLdPath == null) currentLdPath = "";
 
-            String extraLd = (usrLib != null && usrLib.exists()) ? usrLib.getAbsolutePath() + ":" : "";
             String nativeLd = (nativeLibDir != null && nativeLibDir.exists()) ? nativeLibDir.getAbsolutePath() + ":" : "";
-            env.put("LD_LIBRARY_PATH", extraLd + nativeLd + currentLdPath);
+            String extraLd = (usrLib != null && usrLib.exists()) ? usrLib.getAbsolutePath() + ":" : "";
+            env.put("LD_LIBRARY_PATH", nativeLd + extraLd + currentLdPath);
 
             String currentPath = System.getenv("PATH");
             if (currentPath == null) currentPath = "";
-            String extraPath = (usrBin != null && usrBin.exists()) ? usrBin.getAbsolutePath() + ":" : "";
             String nativePath = (nativeLibDir != null && nativeLibDir.exists()) ? nativeLibDir.getAbsolutePath() + ":" : "";
-            env.put("PATH", extraPath + nativePath + currentPath);
+            String extraPath = (usrBin != null && usrBin.exists()) ? usrBin.getAbsolutePath() + ":" : "";
+            env.put("PATH", nativePath + extraPath + currentPath);
 
             Process process = pb.start();
             synchronized (this) {
@@ -296,7 +312,7 @@ public class CalculixExecutor {
         if (binary != null) {
             res = res.replace(binary.getAbsolutePath(), binaryName != null ? binaryName : binary.getName());
         }
-        res = res.replaceAll("/data/app/[^\\s'\"`]+/lib/(?:arm64|armeabi-v7a|x86_64|x86)/lib([a-zA-Z0-9_-]+)\\.so", "$1");
+        res = res.replaceAll("/data/app/[^\\s'\"`]+/lib/(?:arm64|arm|armeabi-v7a|x86_64|x86|riscv64)/lib([a-zA-Z0-9_-]+?)(?:_bin)?\\.so", "$1");
         res = res.replaceAll("/data/(?:data|user/[0-9]+)/[^\\s'\"`]+/files/usr/bin/([a-zA-Z0-9_-]+)", "$1");
         return res;
     }

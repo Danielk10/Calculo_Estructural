@@ -38,3 +38,5 @@ GUIA_PUBLICACION_PLAY_STORE.md
 
 # Android Profiling
 *.hprof
+__pycache__/
+*.pyc

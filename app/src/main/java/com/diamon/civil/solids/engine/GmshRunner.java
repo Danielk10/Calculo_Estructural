@@ -334,57 +334,68 @@ public class GmshRunner {
         env.put("OMP_NUM_THREADS", threadsStr);
         env.put("OPENBLAS_NUM_THREADS", threadsStr);
         env.put("OMP_STACKSIZE", "128M");
+        env.remove("DISPLAY");
+        env.remove("LD_PRELOAD");
 
         File usrLib = filesDir != null ? new File(filesDir, "usr/lib") : null;
         File usrBin = filesDir != null ? new File(filesDir, "usr/bin") : null;
 
-        // libgmsh referencia __muldc3/__mulsc3 y bionic no las exporta; el shim
-        // las aporta. libfdsan_bypass evita abortos en DRAWEXE (Android 11+).
-        if (nativeLibDir != null) {
-            StringBuilder preload = new StringBuilder();
-            File fdsanBypass = new File(nativeLibDir, "libfdsan_bypass.so");
-            if (fdsanBypass.exists()) {
-                preload.append(fdsanBypass.getAbsolutePath());
+        if (usrLib != null && new File(usrLib, "tcl8.6").exists()) {
+            String tclLibPath = new File(usrLib, "tcl8.6").getAbsolutePath();
+            env.put("TCL_LIBRARY", tclLibPath);
+            env.put("TCLLIBPATH", tclLibPath);
+        }
+
+        if (filesDir != null) {
+            File casRoot = new File(filesDir, "usr/share/opencascade");
+            File occtResources = new File(casRoot, "resources");
+            File drawRes = new File(occtResources, "DrawResources");
+            if (drawRes.exists()) {
+                env.put("CASROOT", casRoot.getAbsolutePath());
+                env.put("CSF_OCCTResourcePath", occtResources.getAbsolutePath());
+                env.put("DRAWHOME", drawRes.getAbsolutePath());
+                env.put("DRAWDEFAULT", new File(drawRes, "DrawDefault").getAbsolutePath());
+                env.put("CSF_DrawPluginDefaults", drawRes.getAbsolutePath());
+                env.put("CSF_DrawDefaults", drawRes.getAbsolutePath());
             }
-            File complexShim = new File(nativeLibDir, "libgmsh_complex_shim.so");
-            if (complexShim.exists()) {
-                if (preload.length() > 0) preload.append(' ');
-                preload.append(complexShim.getAbsolutePath());
+            File vtkProj = new File(filesDir, "usr/share/vtk-9.7/proj");
+            if (vtkProj.isDirectory()) {
+                env.put("PROJ_DATA", vtkProj.getAbsolutePath());
+                env.put("PROJ_LIB", vtkProj.getAbsolutePath());
             }
-            if (preload.length() > 0) {
-                env.put("LD_PRELOAD", preload.toString());
-            }
+            File tmpDir = new File(filesDir, "tmp");
+            if (!tmpDir.exists()) tmpDir.mkdirs();
+            env.put("TMPDIR", tmpDir.getAbsolutePath());
         }
 
         String currentLdPath = env.get("LD_LIBRARY_PATH");
         if (currentLdPath == null) currentLdPath = "";
 
         StringBuilder extraLd = new StringBuilder();
-        if (usrLib != null && usrLib.exists()) extraLd.append(usrLib.getAbsolutePath()).append(":");
         if (nativeLibDir != null && nativeLibDir.exists()) extraLd.append(nativeLibDir.getAbsolutePath()).append(":");
-        if (filesDir != null) extraLd.append(filesDir.getAbsolutePath()).append("/usr/lib/calculix:");
+        if (usrLib != null && usrLib.exists()) extraLd.append(usrLib.getAbsolutePath()).append(":");
         env.put("LD_LIBRARY_PATH", extraLd.toString() + currentLdPath);
 
         String currentPath = env.get("PATH");
         if (currentPath == null) currentPath = "";
         StringBuilder extraPath = new StringBuilder();
-        if (usrBin != null && usrBin.exists()) extraPath.append(usrBin.getAbsolutePath()).append(":");
         if (nativeLibDir != null && nativeLibDir.exists()) extraPath.append(nativeLibDir.getAbsolutePath()).append(":");
+        if (usrBin != null && usrBin.exists()) extraPath.append(usrBin.getAbsolutePath()).append(":");
         env.put("PATH", extraPath.toString() + currentPath);
     }
 
     /** Find DRAWEXE binary: prioritized for CAD sewing and repair */
     private File findDrawexeBinary() {
+        if (nativeLibDir != null) {
+            File libDrawexeBin = new File(nativeLibDir, "libDRAWEXE_bin.so");
+            if (libDrawexeBin.exists()) return libDrawexeBin;
+
+            File libDrawexe = new File(nativeLibDir, "libDRAWEXE.so");
+            if (libDrawexe.exists()) return libDrawexe;
+        }
         if (filesDir != null) {
             File usrBin = new File(filesDir, "usr/bin/DRAWEXE");
             if (usrBin.exists() && usrBin.canExecute()) return usrBin;
-        }
-        if (nativeLibDir != null) {
-            File libDrawexe = new File(nativeLibDir, "libDRAWEXE.so");
-            if (libDrawexe.exists()) return libDrawexe;
-
-            File libDrawexeVer = new File(nativeLibDir, "libDRAWEXE_8.0.0.so");
-            if (libDrawexeVer.exists()) return libDrawexeVer;
         }
         File sysDrawexe = new File("/usr/bin/DRAWEXE");
         if (sysDrawexe.exists() && sysDrawexe.canExecute()) return sysDrawexe;
@@ -392,25 +403,19 @@ public class GmshRunner {
         return null;
     }
 
-    /** Find gmsh binary: prioritize the verified binary used in simulation tests */
+    /** Find gmsh binary: prioritize the NDK r30 W^X binary in nativeLibraryDir */
     private File findGmshBinary() {
-        // 1. Try the symlink at usr/bin created by AssetHelper (verified standalone)
+        if (nativeLibDir != null) {
+            File libGmshBin = new File(nativeLibDir, "libgmsh_bin.so");
+            if (libGmshBin.exists()) return libGmshBin;
+
+            File libGmsh = new File(nativeLibDir, "libgmsh.so");
+            if (libGmsh.exists()) return libGmsh;
+        }
         if (filesDir != null) {
             File usrBin = new File(filesDir, "usr/bin/gmsh");
             if (usrBin.exists() && usrBin.canExecute()) return usrBin;
         }
-
-        // 2. Try the packaged binary in jniLibs
-        if (nativeLibDir != null) {
-            File verifiedGmsh = new File(nativeLibDir, "libgmsh_v5_0_0.so");
-            if (verifiedGmsh.exists()) return verifiedGmsh;
-
-            // 3. Fallback to the standard physical name
-            File libGmsh = new File(nativeLibDir, "libgmsh.so");
-            if (libGmsh.exists()) return libGmsh;
-        }
-
-        // 4. Fallback to host system binary for local unit testing / CLI
         File sysGmsh = new File("/usr/bin/gmsh");
         if (sysGmsh.exists() && sysGmsh.canExecute()) return sysGmsh;
 

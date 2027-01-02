@@ -220,16 +220,9 @@ public class TerminalCommandExecutor {
                 parent.mkdirs();
             }
 
-            try {
-                if (append) {
-                    java.nio.file.Files.write(target.toPath(), (content + "\n").getBytes(StandardCharsets.UTF_8),
-                            java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
-                    return "Appended to " + target.getName();
-                } else {
-                    java.nio.file.Files.write(target.toPath(), (content + "\n").getBytes(StandardCharsets.UTF_8),
-                            java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.TRUNCATE_EXISTING);
-                    return "Written to " + target.getName();
-                }
+            try (java.io.FileOutputStream fos = new java.io.FileOutputStream(target, append)) {
+                fos.write((content + "\n").getBytes(StandardCharsets.UTF_8));
+                return (append ? "Appended to " : "Written to ") + target.getName();
             } catch (IOException e) {
                 return "Error writing file: " + e.getMessage();
             }
@@ -410,9 +403,14 @@ public class TerminalCommandExecutor {
         if (!f.exists()) return "Error: File not found: " + parts[1];
         if (f.isDirectory()) return "Error: Is a directory: " + parts[1];
         if (f.length() > 500000) return "Error: File too large to print in console (>500KB)";
-        try {
-            byte[] bytes = java.nio.file.Files.readAllBytes(f.toPath());
-            return new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
+        try (java.io.FileInputStream fis = new java.io.FileInputStream(f);
+             java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream()) {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = fis.read(buf)) != -1) {
+                baos.write(buf, 0, n);
+            }
+            return new String(baos.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
         } catch (Exception e) {
             return "Error reading file: " + e.getMessage();
         }
@@ -453,8 +451,13 @@ public class TerminalCommandExecutor {
         if (dst.isDirectory()) {
             dst = new File(dst, src.getName());
         }
-        try {
-            java.nio.file.Files.copy(src.toPath(), dst.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        try (java.io.FileInputStream fis = new java.io.FileInputStream(src);
+             java.io.FileOutputStream fos = new java.io.FileOutputStream(dst)) {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = fis.read(buf)) != -1) {
+                fos.write(buf, 0, n);
+            }
             return "Copied: " + src.getName() + " -> " + dst.getName();
         } catch (IOException e) {
             return "Error copying file: " + e.getMessage();
