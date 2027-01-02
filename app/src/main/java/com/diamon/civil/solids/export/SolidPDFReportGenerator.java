@@ -12,8 +12,9 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.text.SimpleDateFormat;
-import java.util.ArrayList;
-import java.util.Collections;
+import com.diamon.civil.solids.engine.SolidResults;
+import com.diamon.civil.solids.engine.SolidResults.DispEntry;
+import com.diamon.civil.solids.engine.SolidResults.StressEntry;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -128,28 +129,26 @@ public class SolidPDFReportGenerator {
 
     public boolean generateReport(Context context, File outputFile, String projectName, File workDir) {
         PdfDocument document = new PdfDocument();
-        pageNumber = 0;
-        PageContext ctx = new PageContext(document);
-
         try {
+            SolidResults values = SolidResults.read(workDir);
+            if (values.displacements.isEmpty() && values.stresses.isEmpty()) return false;
+            pageNumber = 0;
+            PageContext ctx = new PageContext(document);
             drawCoverPage(document, projectName);
-            File datFile = (workDir != null) ? new File(workDir, "job_solid.dat") : null;
             ctx.newPage(this);
-            drawSummaryPage(ctx, datFile, workDir);
-
+            drawSummaryPage(ctx, values, workDir);
             ctx.finish(this);
-            FileOutputStream fos = new FileOutputStream(outputFile);
-            document.writeTo(fos);
-            fos.close();
-            document.close();
-
+            try (FileOutputStream fos = new FileOutputStream(outputFile)) {
+                document.writeTo(fos);
+            }
             Log.i(TAG, "Solid PDF report generated successfully: " + outputFile.getAbsolutePath());
             return true;
 
         } catch (Exception e) {
             Log.e(TAG, "Error generating Solid PDF: " + e.getMessage(), e);
-            document.close();
             return false;
+        } finally {
+            document.close();
         }
     }
 
@@ -196,10 +195,8 @@ public class SolidPDFReportGenerator {
                 {"Project:", projectName != null ? projectName : "3D Solid Analysis"},
                 {"Software:", "Structural Analysis FEA 3D"},
                 {"Date:", new SimpleDateFormat("MMMM dd, yyyy", Locale.US).format(new Date())},
-                {"Engine:", "CalculiX FEA (ccx 2.23)"},
-                {"Mesher:", "Gmsh 3D Solid Mesh Generator (Gmsh 5.0.0)"},
-                {"CAD Modeler:", "OpenCASCADE Technology (OCCT 8.0.0.p1)"},
-                {"Platform:", "Android NDK / ARM64-v8a"}
+                {"Engine:", "CalculiX"},
+                {"Platform:", "Android"}
         };
 
         Paint labelPaint = new Paint(headerPaint);
@@ -236,161 +233,17 @@ public class SolidPDFReportGenerator {
         document.finishPage(page);
     }
 
-    private static class DispEntry implements Comparable<DispEntry> {
-        int nodeId;
-        double ux, uy, uz, mag;
-        @Override
-        public int compareTo(DispEntry o) {
-            return Double.compare(o.mag, this.mag); // descending
-        }
-    }
-
-    private static class StressEntry implements Comparable<StressEntry> {
-        int elemId, intPt;
-        double sxx, syy, szz, sxy, sxz, syz, vm;
-        @Override
-        public int compareTo(StressEntry o) {
-            return Double.compare(o.vm, this.vm); // descending
-        }
-    }
-
-    private void drawSummaryPage(PageContext ctx, File datFile, File workDir) {
+    private void drawSummaryPage(PageContext ctx, SolidResults results, File workDir) {
         ctx.ensureSpace(this, 30f);
         ctx.canvas.drawText("EXECUTIVE SUMMARY (FEA SOLID RESULTS)", MARGIN_LEFT, ctx.y, headerPaint);
         ctx.y += 6f;
         ctx.canvas.drawLine(MARGIN_LEFT, ctx.y, PAGE_WIDTH - MARGIN_RIGHT, ctx.y, linePaint);
         ctx.y += 18f;
 
-        double maxDisp = 0.0;
-        int maxDispNode = 0;
-        double maxVonMises = 0.0;
-        int maxStressNode = 0;
-        int maxStressElem = 0;
-
-        List<DispEntry> dispList = new ArrayList<>();
-        List<StressEntry> stressList = new ArrayList<>();
-
-        if (datFile != null && datFile.exists()) {
-            try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.FileReader(datFile), 32768)) {
-                String line;
-                boolean inDisp = false;
-                boolean inStress = false;
-
-                while ((line = reader.readLine()) != null) {
-                    String trimmed = line.trim();
-                    if (trimmed.isEmpty()) continue;
-                    
-                    char firstChar = trimmed.charAt(0);
-                    if (!Character.isDigit(firstChar) && firstChar != '-') {
-                        String lower = trimmed.toLowerCase(Locale.US);
-                        if (lower.contains("displacements (vx,vy,vz)")) {
-                            inDisp = true;
-                            inStress = false;
-                            continue;
-                        }
-                        if (lower.contains("stresses (elem, integ.pnt")) {
-                            inStress = true;
-                            inDisp = false;
-                            continue;
-                        }
-                    }
-
-                    if (!inDisp && !inStress) continue;
-
-                    String[] parts = trimmed.split("\\s+");
-                    if (parts.length == 0 || !Character.isDigit(parts[0].charAt(0))) continue;
-
-                    if (inDisp && parts.length >= 4) {
-                        try {
-                            int nodeId = Integer.parseInt(parts[0]);
-                            double ux = Double.parseDouble(parts[1].replace('D', 'E'));
-                            double uy = Double.parseDouble(parts[2].replace('D', 'E'));
-                            double uz = Double.parseDouble(parts[3].replace('D', 'E'));
-                            double disp = Math.sqrt(ux*ux + uy*uy + uz*uz);
-                            DispEntry de = new DispEntry();
-                            de.nodeId = nodeId; de.ux = ux; de.uy = uy; de.uz = uz; de.mag = disp;
-                            dispList.add(de);
-                            if (disp > maxDisp) {
-                                maxDisp = disp;
-                                maxDispNode = nodeId;
-                            }
-                        } catch (Exception ignore) {}
-                    } else if (inStress && parts.length >= 8) {
-                        try {
-                            int elemId = Integer.parseInt(parts[0]);
-                            int intPt = Integer.parseInt(parts[1]);
-                            double sxx = Double.parseDouble(parts[2].replace('D', 'E'));
-                            double syy = Double.parseDouble(parts[3].replace('D', 'E'));
-                            double szz = Double.parseDouble(parts[4].replace('D', 'E'));
-                            double sxy = Double.parseDouble(parts[5].replace('D', 'E'));
-                            double sxz = Double.parseDouble(parts[6].replace('D', 'E'));
-                            double syz = Double.parseDouble(parts[7].replace('D', 'E'));
-                            
-                            double vm = Math.sqrt(0.5 * (Math.pow(sxx-syy, 2) + Math.pow(syy-szz, 2) + Math.pow(szz-sxx, 2) + 6*(sxy*sxy + syz*syz + sxz*sxz)));
-                            StressEntry se = new StressEntry();
-                            se.elemId = elemId; se.intPt = intPt;
-                            se.sxx = sxx; se.syy = syy; se.szz = szz; se.sxy = sxy; se.sxz = sxz; se.syz = syz; se.vm = vm;
-                            stressList.add(se);
-                            if (vm > maxVonMises) {
-                                maxVonMises = vm;
-                                maxStressElem = elemId;
-                                maxStressNode = intPt;
-                            }
-                        } catch (Exception ignore) {}
-                    }
-                }
-            } catch (Exception e) {
-                Log.e(TAG, "Error parsing dat: " + e.getMessage());
-            }
-        }
-
-        if (dispList.isEmpty() && workDir != null) {
-            File frdFile = new File(workDir, "job_solid.frd");
-            if (frdFile.exists()) {
-                try (java.io.BufferedReader frdReader = new java.io.BufferedReader(new java.io.FileReader(frdFile))) {
-                    String frdLine;
-                    boolean captureDisp = false;
-                    while ((frdLine = frdReader.readLine()) != null) {
-                        if (frdLine.contains("-4  DISP")) {
-                            captureDisp = true;
-                            continue;
-                        }
-                        if (captureDisp && frdLine.startsWith(" -3")) break;
-                        if (captureDisp && frdLine.startsWith(" -1") && frdLine.length() >= 13) {
-                            try {
-                                int nodeId = Integer.parseInt(frdLine.substring(3, 13).trim());
-                                List<Double> vals = new ArrayList<>();
-                                for (int i = 13; i < frdLine.length(); i += 12) {
-                                    int end = Math.min(i + 12, frdLine.length());
-                                    String chunk = frdLine.substring(i, end).trim();
-                                    if (!chunk.isEmpty()) vals.add(Double.parseDouble(chunk));
-                                }
-                                if (vals.size() >= 3) {
-                                    double ux = vals.get(0), uy = vals.get(1), uz = vals.get(2);
-                                    double disp = Math.sqrt(ux * ux + uy * uy + uz * uz);
-                                    DispEntry de = new DispEntry();
-                                    de.nodeId = nodeId; de.ux = ux; de.uy = uy; de.uz = uz; de.mag = disp;
-                                    dispList.add(de);
-                                    if (disp > maxDisp) {
-                                        maxDisp = disp;
-                                        maxDispNode = nodeId;
-                                    }
-                                }
-                            } catch (Exception ignore) {}
-                        }
-                    }
-                } catch (Exception ignore) {}
-            }
-        }
-
-        if (dispList.isEmpty() && stressList.isEmpty()) {
-            ctx.ensureSpace(this, 60f);
-            ctx.canvas.drawText("No completed simulation output available.", MARGIN_LEFT, ctx.y, subHeaderPaint);
-            ctx.y += 16f;
-            ctx.y = drawWrappedText(ctx, "Execute the FEA solver using the 'EXECUTE FEA SOLVER' button to compute nodal displacements and Cauchy stresses before generating the engineering summary.", MARGIN_LEFT, USABLE_WIDTH, 12f, bodyPaint);
-            return;
-        }
-
+        List<DispEntry> dispList = results.displacements;
+        List<StressEntry> stressList = results.stresses;
+        DispEntry peak = dispList.isEmpty() ? null : dispList.get(0);
+        StressEntry stress = stressList.isEmpty() ? null : stressList.get(0);
         SimulationSetup setup = parseSimulationSetup(workDir);
 
         ctx.ensureSpace(this, 120f);
@@ -404,7 +257,7 @@ public class SolidPDFReportGenerator {
         ctx.y = drawTableRow(ctx, new String[]{"Finite Element Formulation", setup.elementType}, paramColWidths);
         ctx.y = drawTableRow(ctx, new String[]{"Constitutive Material", setup.material}, paramColWidths);
         ctx.y = drawTableRow(ctx, new String[]{"Applied Mechanical Load", setup.loadDesc}, paramColWidths);
-        ctx.y = drawTableRow(ctx, new String[]{"Kinematic Boundary Restraints", setup.fixedDesc}, paramColWidths);
+        ctx.y = drawTableRow(ctx, new String[]{"Fixed region -> loaded region", setup.fixedDesc}, paramColWidths);
         ctx.y += 16f;
 
         ctx.ensureSpace(this, 120f);
@@ -417,20 +270,19 @@ public class SolidPDFReportGenerator {
 
         ctx.y = drawTableRow(ctx, new String[]{
                 "Max Nodal Displacement (|U|)",
-                String.format(Locale.US, "%.4f mm", maxDisp),
-                String.format(Locale.US, "Node ID: %d", maxDispNode)
+                peak == null ? "N/A" : String.format(Locale.US, "%.6g mm", peak.mag),
+                peak == null ? "N/A" : "Node ID: " + peak.nodeId
         }, peakColWidths);
 
         ctx.y = drawTableRow(ctx, new String[]{
                 "Max Von Mises Stress (sigma_v)",
-                String.format(Locale.US, "%.2f MPa", maxVonMises),
-                String.format(Locale.US, "Element %d (Int. Pt %d)", maxStressElem, maxStressNode)
+                stress == null ? "N/A" : String.format(Locale.US, "%.6g MPa", stress.vm),
+                stress == null ? "N/A" : String.format(Locale.US, "Element %d (Int. Pt %d)", stress.elemId, stress.intPt)
         }, peakColWidths);
         ctx.y += 16f;
 
         // Top Displacements Table
         if (!dispList.isEmpty()) {
-            Collections.sort(dispList);
             int count = Math.min(dispList.size(), 8);
 
             ctx.ensureSpace(this, 35f);
@@ -458,7 +310,6 @@ public class SolidPDFReportGenerator {
 
         // Top Stresses Table
         if (!stressList.isEmpty()) {
-            Collections.sort(stressList);
             int count = Math.min(stressList.size(), 8);
 
             ctx.ensureSpace(this, 35f);
@@ -475,10 +326,10 @@ public class SolidPDFReportGenerator {
                 String[] row = {
                         String.valueOf(se.elemId),
                         String.valueOf(se.intPt),
-                        String.format(Locale.US, "%.2f", se.sxx),
-                        String.format(Locale.US, "%.2f", se.syy),
-                        String.format(Locale.US, "%.2f", se.szz),
-                        String.format(Locale.US, "%.2f", se.vm)
+                        String.format(Locale.US, "%.5g", se.sxx),
+                        String.format(Locale.US, "%.5g", se.syy),
+                        String.format(Locale.US, "%.5g", se.szz),
+                        String.format(Locale.US, "%.5g", se.vm)
                 };
                 ctx.y = drawTableRow(ctx, row, stressColWidths);
             }
@@ -486,20 +337,24 @@ public class SolidPDFReportGenerator {
         }
 
         ctx.ensureSpace(this, 120f);
-        ctx.canvas.drawText("5. Engineering Interpretation & Continuum Mechanics Criteria:", MARGIN_LEFT, ctx.y, subHeaderPaint);
+        ctx.canvas.drawText("5. Reading the results", MARGIN_LEFT, ctx.y, subHeaderPaint);
         ctx.y += 14f;
-        ctx.y = drawWrappedText(ctx, "• Yield Criterion (Huber-Mises-Hencky): Von Mises equivalent stress evaluates yielding in ductile materials under multi-axial states of stress per octahedral shear stress theory.", MARGIN_LEFT, USABLE_WIDTH, 12f, bodyPaint);
-        ctx.y = drawWrappedText(ctx, "• Numerical Gauss Points vs Surface: Stresses are sampled directly at internal Gauss integration points; in flexure, internal Gauss stresses are lower than theoretical extreme surface fibers (e.g., in a 10 mm depth beam, Gauss points at y ≈ 4.4 mm yield ~53 MPa vs 60 MPa surface).", MARGIN_LEFT, USABLE_WIDTH, 12f, bodyPaint);
-        ctx.y = drawWrappedText(ctx, "• Poisson Clamping Singularity (3D Continuum): Fully fixed boundary surfaces (Ux=Uy=Uz=0) restrain natural lateral Poisson contraction (nu = 0.3), inducing artificial localized stress concentrations at clamped corners/edges in high-order elements (C3D20). Per Saint-Venant's principle, nominal member stresses should be evaluated at a distance x >= h/2 from the constraint.", MARGIN_LEFT, USABLE_WIDTH, 12f, bodyPaint);
-        ctx.y = drawWrappedText(ctx, "• Load Direction Alignment: Total deflections are aligned with the applied force vector. Verify that the selected load axis (DOF 1: Axial X, DOF 2: Vertical Y, DOF 3: Lateral Z) conforms to the primary bending axis of the structural component.", MARGIN_LEFT, USABLE_WIDTH, 12f, bodyPaint);
-        ctx.y = drawWrappedText(ctx, "• 3D Interactive Visualization: Full three-dimensional continuous chromatic stress and deformed shape fields can be inspected in the app's 3D Scene Viewer.", MARGIN_LEFT, USABLE_WIDTH, 12f, bodyPaint);
+        String source = results.fromFrd ? "FRD, last displacement block" : "DAT, last reported increment";
+        ctx.y = drawWrappedText(ctx, "Source: " + source + ". N/A means the quantity was not reported. " +
+                "The model is assumed to use N and mm. Check these units for imported inputs.",
+                MARGIN_LEFT, USABLE_WIDTH, 12f, bodyPaint);
+        if (stress != null) {
+            ctx.y = drawWrappedText(ctx, "Von Mises stress includes all six stress components at each integration point. " +
+                    "The table shows the three normal components. Check mesh convergence near supports and concentrated loads.",
+                    MARGIN_LEFT, USABLE_WIDTH, 12f, bodyPaint);
+        }
     }
 
     public static class SimulationSetup {
-        public String elementType = "C3D10 (2nd-Order 10-Node Quadratic Tetrahedron)";
-        public String material = "Structural Steel A36 (E = 200,000 MPa, nu = 0.30)";
-        public String loadDesc = "-100.00 N (Direction: Vertical Y / Transverse DOF 2)";
-        public String fixedDesc = "Fixed Support Region (Full Dirichlet: Ux=Uy=Uz=0)";
+        public String elementType = "Not specified";
+        public String material = "Not specified";
+        public String loadDesc = "Not specified";
+        public String fixedDesc = "Not specified";
     }
 
     public static SimulationSetup parseSimulationSetup(File workDir) {
@@ -517,7 +372,7 @@ public class SolidPDFReportGenerator {
             String foundLoad = null;
             String foundBoundary = null;
             int foundDof = 2;
-            double foundTotalLoad = -100.0;
+            double firstNodalLoad = Double.NaN;
             boolean inElastic = false;
             boolean inCload = false;
 
@@ -564,7 +419,7 @@ public class SolidPDFReportGenerator {
                     if (parts.length >= 3) {
                         try {
                             foundDof = Integer.parseInt(parts[1].trim());
-                            foundTotalLoad = Double.parseDouble(parts[2].trim().replace('D', 'E'));
+                            firstNodalLoad = Double.parseDouble(parts[2].trim().replace('D', 'E'));
                         } catch (Exception ignore) {}
                     }
                     inCload = false;
@@ -589,16 +444,10 @@ public class SolidPDFReportGenerator {
             }
             if (foundLoad != null) {
                 setup.loadDesc = formatLoadDescription(foundLoad);
-            } else {
-                String dirName = (foundDof == 1) ? "Horizontal X / Axial DOF 1"
-                               : (foundDof == 3) ? "Lateral Depth Z / Lateral DOF 3"
-                               : "Vertical Y / Transverse DOF 2";
-                setup.loadDesc = String.format(Locale.US, "%.2f N (Direction: %s)", foundTotalLoad, dirName);
+            } else if (Double.isFinite(firstNodalLoad)) {
+                setup.loadDesc = String.format(Locale.US, "First CLOAD: %.6g N per node (DOF %d)", firstNodalLoad, foundDof);
             }
-            if (foundBoundary != null) {
-                String fixFace = foundBoundary.contains("->") ? foundBoundary.split("->")[0].trim() : foundBoundary;
-                setup.fixedDesc = fixFace + " (Full Dirichlet: Ux=Uy=Uz=0)";
-            }
+            if (foundBoundary != null) setup.fixedDesc = foundBoundary;
         } catch (Exception e) {
             Log.w(TAG, "Error parsing simulation setup from inp: " + e.getMessage());
         }
@@ -607,6 +456,7 @@ public class SolidPDFReportGenerator {
     }
 
     private static String formatElementTypeReadable(String raw) {
+        if (raw.contains(",")) return raw;
         String u = raw.toUpperCase(Locale.US).trim();
         if (u.contains("C3D10")) return "C3D10 (2nd-Order 10-Node Quadratic Tetrahedron)";
         if (u.contains("C3D20R")) return "C3D20R (2nd-Order 20-Node Reduced-Integration Hexahedron)";

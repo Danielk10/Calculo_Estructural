@@ -76,6 +76,7 @@ Transfinite Volume "*";
     android("gmsh", "box.geo", "-3", "-format", "inp", "-o", "job_solid_raw.inp")
     subprocess.run(["java", "-cp", tmp, "Box"], cwd=work, check=True)
     android("ccx", "-i", "job_solid")
+    subprocess.run(["java", "-cp", tmp, "Box", "verify"], cwd=work, check=True)
     dat = work / "job_solid.dat"
     disps = values(dat, "displacements (vx,vy,vz)")
     stresses = values(dat, "stresses (elem, integ.pnt")
@@ -113,8 +114,20 @@ int main() {
 ''')
         (tmp / "Box.java").write_text('''import java.io.File;
 import com.diamon.civil.solids.engine.SolidInpAssembler;
+import com.diamon.civil.solids.engine.SolidResults;
 class Box {
     public static void main(String[] args) throws Exception {
+        if (args.length > 0) {
+            SolidResults dat = SolidResults.read(new File("."));
+            SolidResults frd = SolidResults.readFrd(new File("job_solid.frd"));
+            if (dat.displacementCount != 8 || frd.displacementCount != 8 ||
+                Math.abs(dat.displacements.get(0).mag - 0.005) > 1e-8 ||
+                Math.abs(frd.displacements.get(0).mag - 0.005) > 1e-8 ||
+                Math.abs(dat.stresses.get(0).vm - 10) > 1e-5) {
+                throw new AssertionError("Unexpected solid report results");
+            }
+            return;
+        }
         SolidInpAssembler.assemble(new File("."), "job_solid", "Test alloy", 200000, 0,
                 1000, 1, "X_MIN", "X_MAX", "C3D8");
     }
@@ -122,7 +135,8 @@ class Box {
 ''')
         subprocess.run(["g++", "-std=c++17", "-I", CPP / "include", CPP / "AnalysisModel.cpp",
                         tmp / "export.cpp", "-o", tmp / "export"], check=True)
-        subprocess.run(["javac", "-d", tmp, JAVA / "SolidInpAssembler.java", tmp / "Box.java"], check=True)
+        subprocess.run(["javac", "-d", tmp, JAVA / "SolidInpAssembler.java",
+                        JAVA / "SolidResults.java", tmp / "Box.java"], check=True)
         for abi in sys.argv[1:] or ["arm64-v8a", "armeabi-v7a", "x86", "x86_64"]:
             if abi not in {"arm64-v8a", "armeabi-v7a", "x86", "x86_64", "riscv64"}:
                 raise ValueError(abi)

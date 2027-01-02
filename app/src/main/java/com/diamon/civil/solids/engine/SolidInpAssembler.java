@@ -17,6 +17,12 @@ public class SolidInpAssembler {
     }
 
     public static void assemble(File workDir, String inputName, String materialName, double E, double nu, double totalLoadValue, int loadDof, String fixedRegion, String loadRegion, String requestedElementType) throws IOException {
+        if (!Double.isFinite(E) || E <= 0 || !(nu > -1 && nu < 0.5)) {
+            throw new IOException("Invalid isotropic elastic constants.");
+        }
+        if (!Double.isFinite(totalLoadValue) || loadDof < 1 || loadDof > 3) {
+            throw new IOException("A finite load and a translation direction (1-3) are required.");
+        }
         File rawInp = new File(workDir, inputName + "_raw.inp");
         File cleanInp = new File(workDir, inputName + "_clean.inp");
         File nsetsInp = new File(workDir, "nsets.inp");
@@ -53,6 +59,9 @@ public class SolidInpAssembler {
                         double x = Double.parseDouble(parts[1].trim());
                         double y = Double.parseDouble(parts[2].trim());
                         double z = Double.parseDouble(parts[3].trim());
+                        if (id <= 0 || !Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)) {
+                            throw new IOException("Invalid mesh node " + id);
+                        }
                         nodeCoords.put(id, new double[]{x, y, z});
                     } catch (NumberFormatException ignore) {}
                 }
@@ -63,57 +72,13 @@ public class SolidInpAssembler {
         Set<Integer> fixedNodes = resolveRegionNodes(lines, nodeCoords, fixedRegion, true);
         Set<Integer> loadedNodes = resolveRegionNodes(lines, nodeCoords, loadRegion, false);
 
-        // Ensure physical realism: loaded nodes cannot be fixed supports.
-        // If the user selected the identical region for both, or there is partial overlap:
-        if (fixedNodes.containsAll(loadedNodes)) {
-            boolean fixedIsMin = true;
-            if (fixedRegion != null) {
-                String fr = fixedRegion.toUpperCase(Locale.US);
-                if (fr.contains("MAX") || fr.contains("RIGHT") || fr.contains("TOP") || fr.contains("FRONT") || fr.contains("+")) {
-                    fixedIsMin = false;
-                }
-            }
-            loadedNodes = extractSpatialFaceNodes(nodeCoords, fixedIsMin ? "AUTO_MAX" : "AUTO_MIN");
+        // Shared edges stay fixed. Never release a support or move a load to another face.
+        if (!nodeCoords.keySet().containsAll(fixedNodes) || !nodeCoords.keySet().containsAll(loadedNodes)) {
+            throw new IOException("Boundary conditions reference missing mesh nodes.");
         }
         loadedNodes.removeAll(fixedNodes);
-
-        if (loadedNodes.isEmpty() && !nodeCoords.isEmpty()) {
-            if (fixedNodes.size() >= nodeCoords.size() && fixedNodes.size() > 1) {
-                // Fixed nodes swallowed the entire mesh. Release the furthest node for load.
-                int lastNode = -1;
-                for (int n : fixedNodes) lastNode = n;
-                if (lastNode != -1) {
-                    fixedNodes.remove(lastNode);
-                    loadedNodes.add(lastNode);
-                }
-            } else {
-                // If overlap removed all loaded nodes, find nodes with maximum distance from fixed nodes
-                double maxDist = -1;
-                int bestNode = -1;
-                for (Map.Entry<Integer, double[]> entry : nodeCoords.entrySet()) {
-                    if (fixedNodes.contains(entry.getKey())) continue;
-                    double[] c = entry.getValue();
-                    double d = 0;
-                    for (int fn : fixedNodes) {
-                        double[] fc = nodeCoords.get(fn);
-                        if (fc != null) {
-                            double dx_n = c[0] - fc[0], dy_n = c[1] - fc[1], dz_n = c[2] - fc[2];
-                            d += dx_n * dx_n + dy_n * dy_n + dz_n * dz_n;
-                        }
-                    }
-                    if (d > maxDist) {
-                        maxDist = d;
-                        bestNode = entry.getKey();
-                    }
-                }
-                if (bestNode != -1) {
-                    loadedNodes.add(bestNode);
-                }
-            }
-        }
-
         if (fixedNodes.isEmpty() || loadedNodes.isEmpty()) {
-            throw new IOException("Boundary condition assignment failed: fixed or loaded nodes could not be determined.");
+            throw new IOException("Boundary condition assignment failed: choose distinct fixed and loaded regions with free load nodes.");
         }
 
         try (PrintWriter pw = new PrintWriter(new FileWriter(nsetsInp))) {
@@ -284,23 +249,31 @@ public class SolidInpAssembler {
             throw new IOException("Mesh generation produced 0 3D solid continuum elements (C3D4/C3D10/C3D8/C3D8R/C3D20/C3D20R/C3D6/C3D15). The CAD model could not be discretized as a 3D solid volume.");
         }
 
+        Set<String> actualTypes = new LinkedHashSet<>();
         try (PrintWriter pw = new PrintWriter(new FileWriter(cleanInp))) {
             pw.println("*NODE, NSET=NALL");
             for (String nl : nodeLines) {
                 pw.println(nl);
             }
             for (String el : elementLines) {
+                if (el.startsWith("*ELEMENT, TYPE=")) {
+                    actualTypes.add(el.substring("*ELEMENT, TYPE=".length(), el.indexOf(", ELSET=")));
+                }
                 pw.println(el);
             }
         }
 
         // 3. Assemble final INP with professional engineering logic
         try (PrintWriter pw = new PrintWriter(new FileWriter(finalInp))) {
-            String resolvedElem = (targetElemType != null) ? targetElemType : (current3DType != null ? current3DType : "C3D10");
+            StringBuilder resolvedElem = new StringBuilder();
+            for (String type : actualTypes) {
+                if (resolvedElem.length() > 0) resolvedElem.append(", ");
+                resolvedElem.append(type);
+            }
             pw.println("** ========================================================");
             pw.println("** CALCULIX 3D SOLID MODEL SETUP");
             pw.println("** ELEMENT_TYPE: " + resolvedElem);
-            pw.println("** MATERIAL: " + (materialName != null ? materialName : "Structural Steel A36"));
+            pw.println("** MATERIAL: " + (materialName != null ? materialName : "Unnamed"));
             pw.println("** TOTAL_LOAD: " + totalLoadValue + " N (DOF=" + loadDof + ", NODES=" + loadedNodes.size() + ")");
             pw.println("** BOUNDARY: " + (fixedRegion != null ? fixedRegion : "Fixed") + " -> " + (loadRegion != null ? loadRegion : "Loaded"));
             pw.println("** ========================================================");
@@ -308,7 +281,7 @@ public class SolidInpAssembler {
             pw.println("*INCLUDE, INPUT=" + nsetsInp.getName());
             String safeMaterialName = (materialName != null && !materialName.trim().isEmpty())
                     ? materialName.trim().replaceAll("[^a-zA-Z0-9_]", "_")
-                    : "Steel";
+                    : "Unnamed";
             pw.println("*MATERIAL, NAME=" + safeMaterialName);
             pw.println("*ELASTIC");
             pw.println(E + ", " + nu);
@@ -322,10 +295,9 @@ public class SolidInpAssembler {
             pw.println("NFix, 1, 3, 0.0");
             
             // Distribute total load evenly among loaded nodes
-            double nodalLoad = loadedNodes.size() > 0 ? (totalLoadValue / loadedNodes.size()) : totalLoadValue;
-            int dof = (loadDof >= 1 && loadDof <= 3) ? loadDof : 2;
+            double nodalLoad = totalLoadValue / loadedNodes.size();
             pw.println("*CLOAD");
-            pw.println("NLoad, " + dof + ", " + String.format(Locale.US, "%.6e", nodalLoad));
+            pw.println("NLoad, " + loadDof + ", " + String.format(Locale.US, "%.12e", nodalLoad));
             
             pw.println("*NODE FILE");
             pw.println("U");
@@ -395,7 +367,7 @@ public class SolidInpAssembler {
             }
         }
 
-        return extractSpatialFaceNodes(nodeCoords, isFixed ? "AUTO_MIN" : "AUTO_MAX");
+        return nodes;
     }
 
     private static Set<Integer> extractSpatialFaceNodes(Map<Integer, double[]> nodeCoords, String faceType) {
